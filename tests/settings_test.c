@@ -210,6 +210,25 @@ int main(void)
         memset(&s, 0, sizeof s); settings_export(&s); assert(s.s.prefs == (128u | 64u | 1u));
         p = original; assert(settings_import(&p, sizeof p) == 1);
     }
+    {   /* (Skiff fork) GESTURE OUT (ui.c GO_CH_BYTE, favorites.factory[14][30], menu_items.c MI_GESTURE): CH 9 and
+         * OFF round trip like any byte once Skiff's mark is set; a record with none (fresh, or another firmware's)
+         * seeds CH 14 instead of the zeroed row's OFF (settings_persist.c, as RESTORE LAST above keeps its flags) */
+        p = original; assert(settings_import(&p, sizeof p) == 1 && favorites.factory[14][30] == 14u);   /* no mark: */
+
+        p = original; p.favorites.factory[15][24] = 0xA5u; p.favorites.factory[14][30] = 9u;             /* seeded */
+        assert(settings_import(&p, sizeof p) == 1 && favorites.factory[14][30] == 9u);
+        memset(&s, 0, sizeof s); settings_export(&s); assert(s.fav[14][30] == 9u);
+        memset(favorites.factory, 0, sizeof favorites.factory);
+        assert(settings_import(&s, sizeof s) == 1 && favorites.factory[14][30] == 9u);   /* save, reload: CH 9 */
+
+        p = original; p.favorites.factory[15][24] = 0xA5u; p.favorites.factory[14][30] = 0u;
+        assert(settings_import(&p, sizeof p) == 1 && favorites.factory[14][30] == 0u);
+        memset(&s, 0, sizeof s); settings_export(&s);
+        memset(favorites.factory, 0, sizeof favorites.factory);
+        assert(settings_import(&s, sizeof s) == 1 && favorites.factory[14][30] == 0u);   /* reload: OFF, not reseeded */
+
+        p = original; assert(settings_import(&p, sizeof p) == 1);
+    }
     {   /* (2.0, Tier B 6) SKS1: Skiff's settings by name, the favourites alone (row 1's MIDI LEARN map and row 14's THEME
          * CUSTOM colours named), the room kept as read; Skiff's PER4 (bank.c's mark) read as it is, another firmware's
          * (no mark) for its own fields only */
@@ -249,8 +268,9 @@ int main(void)
             assert(favorites.factory[15][i] == (i == 24u ? 0xA5u : 0u));
         assert(favorites.factory[15][27] == 7u && favorites.factory[15][28] == 0x55u && favorites.factory[15][29] == 30u &&
                favorites.factory[15][30] == 31u && favorites.factory[15][31] == 32u && favorites.factory[8][0] == 1u);
-        for (i = 0; i < 32u; i++)
-            assert(!favorites.factory[14][i] && (!i || !favorites.factory[ENGI_DIGITAL][i]));
+        for (i = 0; i < 32u; i++)   /* (Skiff fork) [14][30] seeds GESTURE OUT's CH 14, not the row's zeroed OFF */
+            assert((i == 30u ? favorites.factory[14][i] == 14u : !favorites.factory[14][i]) &&
+                   (!i || !favorites.factory[ENGI_DIGITAL][i]));
         t = s; t.magic = PERSIST_MAGIC;
         assert(!settings_import(&t, sizeof t));
         t = s;

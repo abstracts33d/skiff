@@ -10,7 +10,9 @@
  * [15][26]: Skiff's LAUNCH (ui.c ui_launch; 0 = LOOP, an unknown value read as LOOP); [15][25]: Skiff's PERFORM KEYS
  * (ui.c ui_perf_keys: 0 TRACK, 1 SCENE); [15][24]: Skiff's mark, 0xA5 (before 2.0 bank.c's, set once it had freed its
  * old scenes); [15][23]: (Skiff U1) ui.c ui_set_rev, the one-time changes done; [15][21]: (Skiff phase 9) PRESETS' LIST type (ui.c ui_ptag; 0 = none, an unknown value
- * read as none). ([14][0] .. [15][17] held Skiff's scenes before phase 5; row 14 is DRUM-X's since.)
+ * read as none). ([14][0] .. [15][17] held Skiff's scenes before phase 5; row 14 is DRUM-X's since.) [14][30]:
+ * (Skiff fork) GESTURE OUT's channel (ui.c GO_CH_BYTE, gesture_out.c go_ch_setting): a byte no engine uses, past
+ * DRUM-X's presets and THEME CUSTOM's colours ([14][0..29]); 0 OFF, 1..16 the channel, seeded 14 (not 0) below.
  * MENU's flags (ui.c PREF_*) are append-only bits whose 0 is the default: BPM LOCK (16) is clear in every older setting
  * = unlocked, LARGE (32) = OFF, RESTORE LAST OFF (128, 1.2) = ON, read as saved (nothing to migrate, so importing twice changes nothing).
  * (Skiff 2.0, Tier B: design/TIER_B.md 6) Skiff writes SKS1 (sks_t, below) and reads PER4 still: Skiff's own (its mark
@@ -94,6 +96,7 @@ static int settings_import_per(persist_t *p, int n)
         memset((uint8_t *)p->favorites.factory + 14u * 32u, 0, 32u + 27u);
         memset(&p->favorites.factory[ENGI_DIGITAL][1], 0, 31);
         p->favorites.factory[15][28] &= 0x7Fu;
+        p->favorites.factory[14][30] = 14u;        /* (Skiff fork) GESTURE OUT: CH 14 default, not the zeroed row's OFF */
         p->favorites.factory[15][24] = 0xA5u;      /* (as Skiff's now: the record read again, the same) */
     }
 #if BOARD_SMK37

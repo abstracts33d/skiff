@@ -7,7 +7,12 @@
 #else
 #define GO_SECTION __attribute__((section(".pool")))   /* main-loop-only state, off the ISR's merged globals (bank.c,
                                                           * motion.c, launch.c) */
-uint32_t go_channel(void) { return 14u; }   /* Task 6 replaces this with the MSET read */
+/* MENU > MIDI > GESTURE OUT (ui.c GO_CH_BYTE, menu_items.c MI_GESTURE: favorites.factory[14][30], read here as
+ * MSET(14, 30) - ui.c's named macro isn't in scope yet, this file sits before it in the unity build, as seq.c's own
+ * MSET(1, 1) does for AUTO CHANNEL): 0 off, 1..16 the channel, the same mset_ch() clamp REMOTE and AUTO CHANNEL use
+ * (usb.c) - a stray byte above 16 reads as OFF, not a wrapped channel */
+uint32_t go_ch_setting(void) { return mset_ch(MSET(14, 30)); }
+uint32_t go_channel(void) { return go_ch_setting(); }
 #define GO_CH() go_channel()
 /* usb.c's mo ring takes events from three producers (the audio ISR, TIMER5 outside a render, the main loop with IRQs
  * off); go_switch/go_value are the main loop's, as midi_learn.c cc_knob. fm1_irq_off()/fm1_irq_on() (fm1_irq.h) is a
@@ -15,10 +20,10 @@ uint32_t go_channel(void) { return 14u; }   /* Task 6 replaces this with the MSE
  * is never really saved (irq_save returns 0 always, irq_restore ignores its argument) - neither is safe to call with
  * IRQs already off, so this stays main-loop-only: a future ISR hook (perform.c perf_held) must defer into the main
  * loop first, never call go_switch/go_value from the ISR itself */
-#define GO_EMIT(cc, v) \
+#define GO_EMIT(ch, cc, v) \
     do { \
         fm1_irq_off(); \
-        (void)mo_put(0x0Bu | (0xB0u | ((GO_CH() - 1u) & 15u)) << 8 | (cc) << 16 | (v) << 24, mo.now); \
+        (void)mo_put(0x0Bu | (0xB0u | (((ch) - 1u) & 15u)) << 8 | (cc) << 16 | (v) << 24, mo.now); \
         fm1_irq_on(); \
     } while (0)
 #endif
@@ -30,22 +35,24 @@ static uint8_t go_state[GO_N] GO_SECTION;
 
 void go_switch(uint32_t id, uint32_t on)
 {
-    if (id >= GO_N || !GO_CH())
+    uint32_t ch = GO_CH();          /* one read: the guard and the emit see the same channel */
+    if (id >= GO_N || !ch)
         return;
     on = on ? 1u : 0u;
     if (go_state[id] == on + 1u)
         return;
     go_state[id] = (uint8_t)(on + 1u);
-    GO_EMIT(GO_CC_BASE + id, on ? 127u : 0u);
+    GO_EMIT(ch, GO_CC_BASE + id, on ? 127u : 0u);
 }
 
 void go_value(uint32_t id, uint32_t v)
 {
-    if (id >= GO_N || !GO_CH())
+    uint32_t ch = GO_CH();          /* one read: the guard and the emit see the same channel */
+    if (id >= GO_N || !ch)
         return;
     v = v > 127u ? 127u : v;
     if (go_state[id] == v + 1u)
         return;
     go_state[id] = (uint8_t)(v + 1u);
-    GO_EMIT(GO_CC_BASE + id, v);
+    GO_EMIT(ch, GO_CC_BASE + id, v);
 }

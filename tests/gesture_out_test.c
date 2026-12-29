@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* gesture_out.c: the CC contract (GO_CC_BASE + id), dedup per id (a switch's 127/0, a value's 0..127 incl. 127 itself),
  * channel 0 = nothing out. The GO_TEST seam: GO_EMIT/GO_CH redefined before the include, so this is the real state
- * machine, not a mock of it */
+ * machine, not a mock of it. GO_EMIT takes the channel go_switch/go_value already read (one GO_CH() per call, not
+ * one for the guard and another for the emit): test_emit captures it too, so a channel change mid-test is visible */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 
 #define GO_TEST 1
-static uint32_t cap_cc[64], cap_v[64], cap_n;
-static void test_emit(uint32_t cc, uint32_t v) { cap_cc[cap_n] = cc; cap_v[cap_n] = v; cap_n++; }
+static uint32_t cap_cc[64], cap_v[64], cap_ch[64], cap_n;
+static void test_emit(uint32_t ch, uint32_t cc, uint32_t v) { cap_ch[cap_n] = ch; cap_cc[cap_n] = cc; cap_v[cap_n] = v; cap_n++; }
 static uint32_t test_ch = 14;
-#define GO_EMIT(cc, v) test_emit((cc), (v))
+#define GO_EMIT(ch, cc, v) test_emit((ch), (cc), (v))
 #define GO_CH() test_ch
 #include "../firmware/src/gesture_out.c"
 
@@ -18,7 +19,7 @@ int main(void)
 {
     /* switch: engage emits 127 on base+id, release emits 0, dedup repeats */
     go_switch(GO_MUTE1, 1);
-    assert(cap_n == 1 && cap_cc[0] == 28 && cap_v[0] == 127);
+    assert(cap_n == 1 && cap_cc[0] == 28 && cap_v[0] == 127 && cap_ch[0] == 14);
     go_switch(GO_MUTE1, 1);                  /* same state: nothing */
     assert(cap_n == 1);
     go_switch(GO_MUTE1, 0);

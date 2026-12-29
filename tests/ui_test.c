@@ -153,6 +153,8 @@ static void ui_power_on(void)
     proj_name[0] = 0;
     proj_cur = PROJ_NO_SLOT;
     memset(&favorites, 0, sizeof favorites);
+    favorites.factory[14][30] = 14u;              /* (Skiff fork) GESTURE OUT: CH 14, as settings_persist.c seeds a
+                                                    * fresh unit's (this memset bypasses that import path) */
     layer_seen = 1u;                              /* ((2.5) the stopped capture's hint seen: test_free_hint's own) */
     memset(undo_ring, 0, sizeof undo_ring);   /* (Skiff: the undo ring, ui.c) */
     memcpy(dx_kit, DX_KIT_DEF, sizeof dx_kit);   /* ((Skiff phase 9) the factory kit: a DRUM-X preset loads others) */
@@ -1594,9 +1596,10 @@ static int test_menu_tabs(void)
                  "tab gaps constant (S, LARGE)",
                  ok && MTAB_COUNT == 5u && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
                  mtab_rows(MTAB_DISPLAY) == 7u && mtab_rows(MTAB_CONTROL) == 7u && mtab_rows(MTAB_AUDIO) == 9u &&   /* (#27; (2.0) RETURN; (2.5) KEEP SENDS; AUDIO: SYNC OUT, PPQN, INVERT) */
-                 mtab_rows(MTAB_SYSTEM) == 6u + FELUCCA_CDC && mtab_rows(MTAB_MIDI) == 17u);   /* ((Skiff) SYSTEM: CPU
+                 mtab_rows(MTAB_SYSTEM) == 6u + FELUCCA_CDC && mtab_rows(MTAB_MIDI) == 18u);   /* ((Skiff) SYSTEM: CPU
                                                          * CLOCK; (Skiff 2.0) USB SERIAL with the console only; (2.2)
-                                                         * MIDI: CLOCK OUT, AUTO CHANNEL, NOTES OUT, CC OUT, THRU, REMOTE) */
+                                                         * MIDI: CLOCK OUT, AUTO CHANNEL, NOTES OUT, CC OUT, THRU, REMOTE,
+                                                         * (Skiff fork) GESTURE OUT) */
 
     ui_power_on();
     hold(B_HOME);
@@ -8399,6 +8402,37 @@ static int test_way_back_2a(void)
     return bad;
 }
 
+/* MENU > MIDI > GESTURE OUT (menu_items.c MI_GESTURE, gesture_out.c go_ch_setting): OFF, CH 1..16, default CH 14. OFF
+ * silences the gesture CC out; the gesture itself still acts (a mute still mutes, silent either way) */
+static int test_gesture_channel(void)
+{
+    int bad = 0, ok;
+    uint32_t mo;
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    ok = MI_GESTURE == MI_REMOTE + 1u && MI_TAB[MI_GESTURE] == MTAB_MIDI && menu_n(MI_GESTURE) == 17u &&
+         str_eq(MI_NAME[MI_GESTURE], "GESTURE OUT") && menu_get(MI_GESTURE) == 14u &&
+         str_eq(menu_vname(MI_GESTURE, 0), "OFF") && str_eq(menu_vname(MI_GESTURE, 14), "CH 14");
+    menu_put(MI_GESTURE, 0);
+    ok &= !menu_get(MI_GESTURE) && !go_channel();
+    mo = mo_w;
+    lay_combo(B_GLO, black(1));
+    key_up(black(1)); btn_up(B_GLO); frame();           /* a tap: T2 MUTE engaged (cut, then latched) */
+    ok &= trk[1].p[P_MUTE] == 1 && !gates() && mo_w == mo;   /* OFF: the mute acts, silent, no CC out */
+    menu_put(MI_GESTURE, 5);
+    ok &= menu_get(MI_GESTURE) == 5u && str_eq(menu_vname(MI_GESTURE, 5), "CH 5");
+    frame();                                            /* settle: the mute poll catches T2's state up first (it was
+                                                          * never sent while OFF), so the tap below is the only event */
+    mo = mo_w;
+    lay_combo(B_GLO, black(1));
+    key_up(black(1)); btn_up(B_GLO); frame();           /* the same key again: T2 MUTE released */
+    ok &= trk[1].p[P_MUTE] == 0 && mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_MUTE2, 0u) &&
+          ((midi_out_q[mo % MQO] >> 8) & 0xFFu) == 0xB4u;   /* CH 5: status 0xB4, not 0xBD (CH 14) */
+    bad += check("MENU > MIDI > GESTURE OUT: OFF silences the gesture CC (the gesture still acts), CH 5 sends it on "
+                 "status 0xB4", ok);
+    return bad;
+}
+
 /* (2.5) MENU > CONTROL > KEEP SENDS (after RETURN; OFF the default; bit 5 of the settings' MIDI byte): ON, a sound load
  * keeps the track's CHORUS DELAY REVERB sends as it keeps LEVEL (params.c param_kept, the one rule of every load);
  * OFF, a sound brings its own */
@@ -10574,6 +10608,7 @@ int main(void)
     bad += test_mutes_1a();
     bad += test_way_back_2a();
     bad += test_keep_sends();
+    bad += test_gesture_channel();
     bad += test_u1();
     bad += test_u2();
     bad += test_u2c();
