@@ -2412,10 +2412,18 @@ static uint32_t leds_at(uint32_t ms)
     return m | (((ms / 250u) & 1u) ? 0u : br);
 }
 
+/* the gesture CC ring slot i (an mo_w count, not yet % MQO): cc at v, GESTURE OUT's channel (gesture_out.c GO_EMIT) */
+static int go_cc_at(uint32_t i, uint32_t cc, uint32_t v)
+{
+    uint32_t p = midi_out_q[i % MQO];
+    return (p & 0xFFu) == 0x0Bu && ((p >> 8) & 0xFFu) == (0xB0u | ((go_channel() - 1u) & 15u)) &&
+           ((p >> 16) & 0xFFu) == cc && ((p >> 24) & 0xFFu) == v;
+}
+
 static int test_layer(void)
 {
     int bad = 0, ok, flash;
-    uint32_t i, mo, k;
+    uint32_t i, mo, mo2, k;
     /* tap: on release, the page; held briefly: no map ever */
     ui_power_on();
     btn_down(B_FX); frame();
@@ -2504,20 +2512,23 @@ static int test_layer(void)
     }
     /* combo: a key with FX: at once, silent, no MIDI, no recording, no step */
     ui_power_on();
-    usb.config = 1; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
+    usb.config = 1; mo_r = mo_w; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
     go_page(GR_ROLL); my_steps(TSEL); song.rec = 1; song.playing = 1;
     {
         step_t before[NSTEP];
         uint32_t cur = ui.cursor;
         memcpy(before, TSEL->step, sizeof before);
         btn_down(B_FX); key_down(white(2)); frame();
-        ok = ui.layer == LAYER_FX && !gates() && mo_w == mo && (kb_layer >> white(2)) & 1u &&
-             (perf_held & PF_BIT(PF_R32));                    /* white key 3 (A3): REPEAT 1/32 */
+        ok = ui.layer == LAYER_FX && !gates() && (kb_layer >> white(2)) & 1u &&
+             (perf_held & PF_BIT(PF_R32)) &&                    /* white key 3 (A3): REPEAT 1/32 */
+             mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_RPT132, 127u);   /* the gesture CC out, no note */
         for (i = 0; i < 40u; i++) events_block(CTL);
         ok &= !memcmp(before, TSEL->step, sizeof before) && ui.cursor == cur;
-        bad += check("FX + a key: the map at once; no voice, no MIDI, no recording, no step written", ok);
+        bad += check("FX + a key: the map at once; no voice, no recording, no step written (the gesture CC out instead "
+                     "of a note)", ok);
         key_up(white(2)); frame();
-        bad += check("  the key let go: its effect off, no note-off sent", !perf_held && !kb_layer && mo_w == mo);
+        bad += check("  the key let go: its effect off, no note-off sent (the gesture CC releases)",
+                     !perf_held && !kb_layer && mo_w == mo + 2u && go_cc_at(mo + 1u, GO_CC_BASE + GO_RPT132, 0u));
         btn_up(B_FX); frame();
         bad += check("  FX let go after a combo: no tap, the map gone", !ui.layer && cur_page()->graph == GR_ROLL);
     }
@@ -2534,25 +2545,36 @@ static int test_layer(void)
     /* OCT UP (G4) and OCT DN (A4), the 9th and 10th white keys: held effects, silent; KNOB 4 the shimmer while
      * held, back to 0 with FX; ((Skiff phase 9) B4 GATE .. E5 VINYL) F5 on does nothing */
     ui_power_on();
-    usb.config = 1; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
+    usb.config = 1; mo_r = mo_w; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
     btn_down(B_FX); key_down(white(8)); frame();
-    ok = ui.layer == LAYER_FX && !gates() && mo_w == mo && perf_held == PF_BIT(PF_OUP);
+    ok = ui.layer == LAYER_FX && !gates() && mo_w == mo + 1u && perf_held == PF_BIT(PF_OUP) &&
+         go_cc_at(mo, GO_CC_BASE + GO_RPT14, 127u);     /* the gesture CC out: OCT UP engaged (RPT14, no note) */
     perf_begin(CTL);                                    /* (an audio block: OCT UP runs, KNOB 4 is SHIMR) */
     turn(EN_K4, 40);
     ok &= perf_k[3] == 40;
-    key_up(white(8)); key_down(white(9)); frame();
-    ok &= perf_held == PF_BIT(PF_ODN) && !gates() && mo_w == mo;
-    key_up(white(9)); key_down(white(10)); frame();
-    ok &= perf_held == PF_BIT(PF_GATE) && !gates() && mo_w == mo;
-    key_up(white(10)); key_down(white(13)); frame();
-    ok &= perf_held == PF_BIT(PF_VIN) && !gates() && mo_w == mo;
-    key_up(white(13)); key_down(white(14)); frame();
-    ok &= !perf_held && (kb_layer >> white(14)) & 1u && !gates();
+    mo2 = mo_w;
+    key_up(white(8)); key_down(white(9)); frame();      /* OUP off, ODN on, and KNOB 4's new value, all this pass */
+    ok &= perf_held == PF_BIT(PF_ODN) && !gates() && mo_w == mo2 + 3u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_RPT14, 0u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_RPT16R, 127u) &&
+          go_cc_at(mo2 + 2u, GO_CC_BASE + GO_MACRO4, 50u);
+    mo2 = mo_w;
+    key_up(white(9)); key_down(white(10)); frame();     /* ODN off, GATE on */
+    ok &= perf_held == PF_BIT(PF_GATE) && !gates() && mo_w == mo2 + 2u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_RPT16R, 0u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_GATE16, 127u);
+    mo2 = mo_w;
+    key_up(white(10)); key_down(white(13)); frame();    /* GATE off, VINYL on */
+    ok &= perf_held == PF_BIT(PF_VIN) && !gates() && mo_w == mo2 + 2u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_GATE16, 0u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_GATE8, 127u);
+    mo2 = mo_w;
+    key_up(white(13)); key_down(white(14)); frame();    /* VINYL off; F5: no effect, nothing more to tell */
+    ok &= !perf_held && (kb_layer >> white(14)) & 1u && !gates() && mo_w == mo2 + 1u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_GATE8, 0u);
     key_up(white(14)); btn_up(B_FX); frame();
     ok &= !perf_held && !ui.layer && perf_k[3] > 0 && perf_k[3] <= 40;   /* ((2.0, D 2A) on its way back) */
     a_bar();
-    bad += check("FX + G4 / A4: OCT UP / DN held, silent, no MIDI; K4 turns; B4 GATE, E5 VINYL; F5 nothing; FX let go: K4 "
-                 "back to 0 over a bar", ok && !perf_k[3] && mo_w == mo);
+    bad += check("FX + G4 / A4: OCT UP / DN held, silent, no MIDI (the gesture CC out instead); K4 turns; B4 GATE, E5 "
+                 "VINYL; F5 nothing; FX let go: K4 back to 0 over a bar (the macro CC glides with it)",
+                 ok && !perf_k[3] && go_cc_at(mo_w - 1u, GO_CC_BASE + GO_MACRO4, 0u));
     /* REVERB > TYPE ((U3, N4) GLO's family, global): ROOM / SPRING on KNOB 1, kept by a project */
     ui_power_on();
     go_page(GR_REVERB);
@@ -3557,13 +3579,6 @@ static int test_samples_page(void)
 static uint32_t black(uint32_t b) { return key_at(1, b); }
 static void lay_combo(uint32_t btn, uint32_t k) { btn_down(btn); key_down(k); frame(); }
 static void oct_back(void) { btn_down(B_OCTDN); frame(); btn_up(B_OCTDN); frame(); }
-/* the gesture CC ring slot i (an mo_w count, not yet % MQO): cc at v, GESTURE OUT's channel (gesture_out.c GO_EMIT) */
-static int go_cc_at(uint32_t i, uint32_t cc, uint32_t v)
-{
-    uint32_t p = midi_out_q[i % MQO];
-    return (p & 0xFFu) == 0x0Bu && ((p >> 8) & 0xFFu) == (0xB0u | ((go_channel() - 1u) & 15u)) &&
-           ((p >> 16) & 0xFFu) == cc && ((p >> 24) & 0xFFu) == v;
-}
 
 static int test_quick_layers(void)
 {
@@ -3612,7 +3627,7 @@ static int test_quick_layers(void)
 
     /* GLO: mutes latch (lit = sounding), SOLO while held, UNMUTE ALL, TAP, levels, OCT- */
     ui_power_on();
-    usb.config = 1; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
+    usb.config = 1; mo_r = mo_w; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
     lay_combo(B_GLO, black(1));
     ok = !trk[1].p[P_MUTE] && trk_cut(1) && ui.layer == LAYER_GLO && !gates() &&          /* ((2.0, D 1A) down: cut */
          mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_MUTE2, 127u);   /* the gesture CC out: T2 MUTE engaged (CC 29,

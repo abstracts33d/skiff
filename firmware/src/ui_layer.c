@@ -619,6 +619,39 @@ static void layer_key(uint32_t l, uint32_t k)
         }
     }
 }
+/* the 14 FX keys, PF_R8 .. PF_VIN order (PF_ICON's), to their contract ids: repeats and REVERSE / TAPE STOP / LPF /
+ * HPF / GATE / DUB keep their own names; FREEZE, OCT UP, OCT DN, FLANGE, VINYL take the otherwise-unused RPT12 RPT14
+ * RPT16R CRUSH GATE8 (every key sends something; a HYP-1 layout remap makes this identity-by-position) */
+static const uint8_t GO_OF_PF[PF_M1] = {
+    GO_RPT18, GO_RPT116, GO_RPT132, GO_REVERSE, GO_LPF, GO_HPF, GO_TAPESTOP,
+    GO_RPT12, GO_RPT14, GO_RPT16R, GO_GATE16, GO_ECHOTHROW, GO_CRUSH, GO_GATE8,
+};
+
+/* every pass: the FX keys' engaged state (held or latched, perform.c's ISR writers), the macros (perf_k), the
+ * selected track's throws (throw.c, the glide included) and the scene (bank.c scene_now). perf_held / perf_latched /
+ * perf_k are the ISR's; one snapshot each so every id this pass derives from the same instant */
+static void gesture_poll(void)
+{
+    uint32_t held = perf_held, latched = perf_latched, e, sc;
+    int16_t k0 = perf_k[0], k1 = perf_k[1], k2 = perf_k[2], k3 = perf_k[3];
+    for (e = 0; e < PF_M1; e++)
+        go_switch(GO_OF_PF[e], ((held | latched) >> e) & 1u);
+    go_value(GO_MACRO1, (uint32_t)(k0 + 100) * 127u / 200u);   /* FILTER -100..100, bipolar, 64 centre */
+    go_value(GO_MACRO2, (uint32_t)k1 * 127u / 100u);           /* CRUSH 0..100 */
+    go_value(GO_MACRO3, (uint32_t)k2 * 127u / 100u);           /* THROW 0..100 */
+    go_value(GO_MACRO4, (uint32_t)k3 * 127u / 100u);           /* DEPTH 0..100 */
+    for (e = 0; e < 4u; e++) {                                 /* the throws, as the card draws them (the gauge from */
+        uint32_t id = throw_id(TSEL, e);                       /* the middle): the offset over r = d->max - d->min, */
+        const param_desc_t *d = track_desc(TSEL, id);          /* 64 the centre, +-63 its ends */
+        int out;
+        int32_t o = throw_value(song.sel, e, &out) - TSEL->p[id], r = d->max - d->min;
+        go_value(GO_THROW1 + e, (uint32_t)clamp(64 + o * 63 / (r ? r : 1), 0, 127));
+    }
+    sc = scene_now();                                          /* 0xFF: no scene recalled or stored yet, nothing to */
+    if (sc < BANK_SLOTS)                                       /* send (BANK_SLOTS == bank.c's SCENES) */
+        go_value(GO_SCENE, sc);
+}
+
 /* each pass: the keys the layer got now; then GLO's solo: the tracks of its keys still held (perform.c) */
 static void layer_keys(uint32_t keys)
 {
@@ -642,6 +675,7 @@ static void layer_keys(uint32_t keys)
                                                           * OCT+/OCT-, a project load or new, an engine load (launch.c
                                                           * esnd_put, the ISR) and a reselect, with one emission path */
         go_switch(GO_LANE1 + k, (drum_mute[song.sel] >> k) & 1u);
+    gesture_poll();                                     /* FX keys, macros, throws, scene */
 }
 
 /* KNOB 1..4 in the open layer: its own (FX macros, GLO levels, EDIT's sound), else the four of its page */
