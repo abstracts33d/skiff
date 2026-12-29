@@ -339,7 +339,9 @@ static struct {
     uint8_t shift;               /* (Skiff U5, A1) HOME held alone (SHIFT): its map of the page over the panel (ui_layer.c
                                   * draw_shift) */
     uint8_t ev_top;              /* (Skiff U3, R5) AUTOMATION: the list's top row, the page's own (PLAY, CLEAR) */
-    uint32_t save_t0;            /* SAVE press time (btn_hold: held = UNDO) */
+    uint32_t save_t0;            /* SAVE press time (btn_hold: held = UNDO); bit 2: this SAVE press is a layer's (or
+                                  * TAKE's, or the MENU's, or NAME's) - its release opens no page and undoes nothing
+                                  * (ui_input.c, the |= 2u sites) */
     uint8_t confirm;             /* the OCT- / OCT+ dialog: CF_*, 0 = none */
     uint8_t confirm_trk;         /* the track it clears, the slot it overwrites */
     uint8_t uslot;               /* SAVE > USER: the selected user preset slot */

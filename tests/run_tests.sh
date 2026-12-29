@@ -415,8 +415,9 @@ if [ -f build/gen/felucca_tables.h ]; then
     mkdir -p build/perform_demo build/fx_demo
     run "FX layer effects: on the 1/16, stereo, too-long REPEAT, SLICER, silent keys, idle bit-identical, clicks, OCT UP / DN, cost, demos" "$OUT/perform_test" build/perform_demo build/fx_demo
     $CC -O2 -w -DHYP_LAYOUT=1 -Ibuild/gen -Ifirmware/src -o "$OUT/perform_test_hyp" tests/perform_test.c -lm
+    mkdir -p build/perform_demo_hyp build/fx_demo_hyp
     run "FX layer effects with HYP_LAYOUT=1: the six REPEAT rates and their fallback, GATE 1/8, the keys' map" \
-        "$OUT/perform_test_hyp" build/perform_demo build/fx_demo
+        "$OUT/perform_test_hyp" build/perform_demo_hyp build/fx_demo_hyp
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/duck_test" tests/duck_test.c -lm
     run "ducking (Skiff): under the source's hits (a kit's KICK only), DEPTH, RELEASE, no click, OFF bit-identical" "$OUT/duck_test"
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/drive_test" tests/drive_test.c -lm

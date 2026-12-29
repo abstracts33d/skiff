@@ -944,6 +944,8 @@ static uint32_t layer_leds(uint32_t *br)
             on = can && ((held >> e) & 1u);
         } else if (l == LAYER_GLO) {                    /* sounding lit; SOLO held lit, the others, C4, F4 breathe; */
 #endif
+            /* the GLO body below is shared: both branches above open it the same way (l == LAYER_GLO), so one copy
+             * serves HYP_LAYOUT and the stock build alike */
             e = glo_white(k);                           /* (Skiff) F4 FILL too */
             on = b ? p < NTRK && glo_sounding(p) : (e < NTRK && ((lys.solo >> k) & 1u)) || (e == GW_FILL && seq_fill);
             can = !b && (e < NTRK || e == GW_ALL || e == GW_FILL || (e == GW_TAP && !song.g[G_CLOCK]));
