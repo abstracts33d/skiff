@@ -636,7 +636,8 @@ static void gesture_poll(void)
     int16_t k0 = perf_k[0], k1 = perf_k[1], k2 = perf_k[2], k3 = perf_k[3];
     for (e = 0; e < PF_M1; e++)
         go_switch(GO_OF_PF[e], ((held | latched) >> e) & 1u);
-    go_value(GO_MACRO1, (uint32_t)(k0 + 100) * 127u / 200u);   /* FILTER -100..100, bipolar, 64 centre */
+    go_value(GO_MACRO1, ((uint32_t)(k0 + 100) * 127u + 100u) / 200u);   /* FILTER -100..100, bipolar, rounded (not
+                                                                         * truncated) so rest (0) lands on 64 */
     go_value(GO_MACRO2, (uint32_t)k1 * 127u / 100u);           /* CRUSH 0..100 */
     go_value(GO_MACRO3, (uint32_t)k2 * 127u / 100u);           /* THROW 0..100 */
     go_value(GO_MACRO4, (uint32_t)k3 * 127u / 100u);           /* DEPTH 0..100 */

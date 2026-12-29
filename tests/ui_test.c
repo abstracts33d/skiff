@@ -2623,6 +2623,27 @@ static int test_layer(void)
                      ok && !perf_k[0] && !perf_k[1] && str_eq(cur_page()->title, "ENV"));
     }
     song.rec = 0; song.playing = 0;
+    /* FILTER macro CC: a deflection, then exactly 64 at rest (not 63, truncation's off-by-one) */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; mo = mo_w;
+    btn_down(B_FX); frame();
+    turn(EN_K1, -12);
+    mo2 = mo_w;
+    btn_up(B_FX); frame();                              /* FX let go: the deflected value shows here first */
+    ok = perf_k[0] == -12 && mo_w == mo2 + 1u && go_cc_at(mo2, GO_CC_BASE + GO_MACRO1, 56u);
+    a_bar();
+    ok &= !perf_k[0] && go_cc_at(mo_w - 1u, GO_CC_BASE + GO_MACRO1, 64u);   /* back at rest: nothing else moves here */
+    bad += check("FX FILTER macro CC: -12 deflects to 56 ((k+100)*127/200, rounded); rest is exactly 64, not 63", ok);
+    /* CRUSH, THROW macro CC: no centre to round, one deflected value each (no rest check: 0 was already right) */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; mo = mo_w;
+    btn_down(B_FX); frame();
+    turn(EN_K2, 30);
+    turn(EN_K3, 55);
+    btn_up(B_FX); frame();
+    ok = perf_k[1] == 30 && perf_k[2] == 55 && mo_w == mo + 2u && go_cc_at(mo, GO_CC_BASE + GO_MACRO2, 38u) &&
+         go_cc_at(mo + 1u, GO_CC_BASE + GO_MACRO3, 69u);
+    bad += check("FX CRUSH / THROW macro CC: 30 -> 38, 55 -> 69 (k*127/100, no centre)", ok);
     /* buttons in the layer: PLAY works, SAVE, HOME, a page button are swallowed */
     ui_power_on();
     btn_down(B_FX); frame();
@@ -9365,11 +9386,18 @@ static int test_perform(void)
     bad += check("  OCT- cancels all of it (again: NOTHING STAGED); SELECT LAUNCH: BAR said, .. NOW the last", ok);
     {   /* KNOB 1: a throw of the HOME's first parameter: the sound's own value stays, the card the thrown one */
         uint32_t id = ENGINES[t->eng_req % NENGINES]->knob[0];
+        const param_desc_t *d = track_desc(t, id);
         int16_t own = t->p[id];
+        int32_t rng = d->max - d->min, v127 = clamp(64 + (-3) * 63 / (rng ? rng : 1), 0, 127);
+        uint32_t mo;
         int out;
+        usb.config = 1; mo_r = mo_w; mo = mo_w;
         turn(EN_K1, -3);
-        ok = t->p[id] == own && throw_value(song.sel, 0, &out) == own - 3 && out && (thr_out & 1u);
-        bad += check("  KNOB 1: a throw of HOME's first parameter (its own value kept; the card: the thrown one)", ok);
+        frame();
+        ok = t->p[id] == own && throw_value(song.sel, 0, &out) == own - 3 && out && (thr_out & 1u) &&
+             mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_THROW1, (uint32_t)v127);
+        bad += check("  KNOB 1: a throw of HOME's first parameter (its own value kept; the card: the thrown one; the "
+                     "gesture CC out: GO_THROW1, the same centred gauge)", ok);
     }
     ly_tap(key_at(1, 2));                             /* (T3's mute staged, NOW) */
     btn_up(B_ARP);
@@ -9398,7 +9426,7 @@ static int test_perform(void)
 static int test_scenes(void)
 {
     int bad = 0, ok;
-    uint32_t br, m;
+    uint32_t br, m, mo;
     track_t *t;
     ui_power_on();
     t = TSEL;
@@ -9408,15 +9436,18 @@ static int test_scenes(void)
     frames(800);
     turn(EN_PRESET, 1);
     ok = ui.layer == LAYER_PERF && perf_scenes() && msg_is("KEYS SCENE");
+    usb.config = 1; mo_r = mo_w; mo = mo_w;
     btn_down(B_SAVE);
     frame();
     ly_tap(white(4));                                /* SAVE held + the 5th: scene 5 stored */
     btn_up(B_SAVE);
     frame();
-    ok &= msg_is("SCENE 5 SAVED") && scene_used(4) && scene_slot(4, 0) == 0u && !ui.undo_w && ui.layer == LAYER_PERF;
+    ok &= msg_is("SCENE 5 SAVED") && scene_used(4) && scene_slot(4, 0) == 0u && !ui.undo_w && ui.layer == LAYER_PERF &&
+          mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_SCENE, 4u);   /* the gesture CC out: GO_SCENE, 0-based */
     m = layer_leds(&br);
     ok &= (m >> white(4)) & 1u;
-    bad += check("SCENES (PERFORM, PRESETS: KEYS SCENE): SAVE held + a key stores (T1's A), its key lit; no undo", ok);
+    bad += check("SCENES (PERFORM, PRESETS: KEYS SCENE): SAVE held + a key stores (T1's A), its key lit; no undo "
+                 "(the gesture CC out: GO_SCENE)", ok);
     fresh_pattern(song.sel, 60);                     /* the track on new steps (kept as B when it leaves them) */
     ly_tap(white(4));
     ok = msg_is("LOADED SCENE 5") && t->step[0].note[0] == 50 && bank_cur(song.sel) == 0u && bank_used(song.sel, 1);
