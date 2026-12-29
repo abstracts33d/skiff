@@ -6820,6 +6820,28 @@ static int test_hyp_map(void)
                   20u + key_place(k) : 34u + key_place(k) - 14u);
     }
     bad += check("(HYP_LAYOUT) every effect key sends the contract CC of its own position (20-27, 34-35, 36-39)", ok);
+    /* the two blacks the ISR leaves to the main loop: a SOLO key and FILL, their state and their contract CCs */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock) */
+    btn_down(B_FX); frames(400);
+    {
+        uint32_t mo0 = mo_w, so = black(HYP_SOLO0), fi = black(HYP_FILL);
+        key_down(so); frame();                          /* F#4: T1 soloed while held */
+        ok = perf_solo == 1u && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 127u);
+        mo0 = mo_w;
+        key_up(so); frame();
+        ok &= !perf_solo && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 0u);
+        mo0 = mo_w;
+        key_down(fi); frame();                          /* D#4: FILL while held (seq.c seq_fill, as GLO's F4) */
+        ok &= seq_fill && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 127u);
+        mo0 = mo_w;
+        key_up(fi); frame();
+        ok &= !seq_fill && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 0u);
+    }
+    btn_up(B_FX); frame();
+    usb.config = 0;
+    bad += check("(HYP_LAYOUT) the blacks the main loop owns: F#4 solos T1 while held (CC 41), D#4 is FILL (CC 40), "
+                 "both back to 0 when let go, neither a note", ok && !perf_held);
     return bad;
 }
 #endif
@@ -6890,6 +6912,24 @@ static int test_fx_latch(void)
     trk[0].p[P_MUTE] = 0;
     bad += check("(HYP_LAYOUT) the MUTE key's tap: T1's MUTE (no cut latched); FX + OCT-: every lock and macro off "
                  "(no octave), the MUTE stays", ok);
+    /* the other order: SAVE down first, then the FX button. The lock engages just the same (SAVE down + the layer
+     * open), so SAVE's release must still open no page and undo nothing - its press edge was never the layer's */
+    ui_power_on();
+    btn_down(B_SAVE); frame();
+    btn_down(B_FX); frame(); frame();                             /* (the lock engages on the layer being held, not
+                                                                   * on its map having opened: perf_latch_on) */
+    ok = perf_latch_on && (ui.save_t0 & 2u) != 0u;                /* (swallowed, though SAVE's press edge came first) */
+    key_down(lpf); frame(); key_up(lpf); frame();                 /* (a key with the button: the map opens at once) */
+    ok &= perf_latched == PF_BIT(PF_LPF) && !perf_held && ui.layer == LAYER_FX;
+    btn_up(B_SAVE); frame(); frame();                             /* SAVE let go well inside its hold: no tap either */
+    ok &= perf_latched == PF_BIT(PF_LPF) && !perf_latch_on && cur_page()->fam != FAM_SAVE && !ui.menu;
+    btn_up(B_FX); frames(64);
+    ok &= perf_latched == PF_BIT(PF_LPF) && cur_page()->fam != FAM_SAVE;   /* (the lock outlasts the layer here too) */
+    btn_down(B_FX); frames(500);                                  /* FX + OCT-: everything off again */
+    btn_down(B_OCTDN); frame(); btn_up(B_OCTDN); frame();
+    btn_up(B_FX); frame();
+    bad += check("(HYP_LAYOUT) SAVE down before the FX button: the lock engages the same way, and SAVE's release "
+                 "opens no page and undoes nothing", ok && !perf_latched);
     usb.config = 0;
 #else
     ui_power_on();

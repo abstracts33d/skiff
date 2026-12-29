@@ -2324,6 +2324,13 @@ static void ui_input(void)
         notes = 0;                                      /* (the keys are the layer's, not the grid's or a step's) */
         if (pressed & (1u << panel.btn[B_SAVE]))       /* no UNDO, no page */
             ui.save_t0 |= 2u;
+#if HYP_LAYOUT                                         /* ((HYP_LAYOUT) SAVE is the FX layer's lock, and it engages
+                                                        * whichever button went down first: one pressed before the
+                                                        * layer never sees its own press edge here, so swallow it
+                                                        * while it is down at all, not just on that edge) */
+        if ((fm1_in.buttons >> panel.btn[B_SAVE]) & 1u)
+            ui.save_t0 |= 2u;
+#endif
         if ((pressed & (1u << panel.btn[B_HOME])) && !ui.lock) {   /* no menu, no HOME ((Skiff U2) locked: HOME */
             ui.home_t0 |= 2u;                          /* as always, SHIFT, its tap closing the lock); (#13) the layer */
             layer_home_lock();                         /* locked, as SHIFT + its button */
