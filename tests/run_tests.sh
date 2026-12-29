@@ -167,6 +167,9 @@ run "keys and buttons: fast press, long release, bouncy contacts (one note each)
 $CC -o "$OUT/midi_uart_test" tests/midi_uart_test.c
 run "TRS MIDI parser" "$OUT/midi_uart_test"
 
+$CC -o "$OUT/gesture_out_test" tests/gesture_out_test.c
+run "gesture CC out: the CC contract (GO_CC_BASE + id), dedup per id (switch 127/0, value 0..127 incl. 127), channel off" "$OUT/gesture_out_test"
+
 HALF=$(sed -n 's/^#define HALF_FRAMES \([0-9]*\).*/\1/p' firmware/src/core.h)
 $CC -O2 -DT_CDC=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test" tests/uac_test.c -lm
 run "USB audio input: descriptors (with CDC), ring and packets, 44.1 -> 48 kHz resampler, 48 kHz stream" "$OUT/uac_test"

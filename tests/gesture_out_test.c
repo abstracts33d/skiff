@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* gesture_out.c: the CC contract (GO_CC_BASE + id), dedup per id (a switch's 127/0, a value's 0..127 incl. 127 itself),
+ * channel 0 = nothing out. The GO_TEST seam: GO_EMIT/GO_CH redefined before the include, so this is the real state
+ * machine, not a mock of it */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#define GO_TEST 1
+static uint32_t cap_cc[64], cap_v[64], cap_n;
+static void test_emit(uint32_t cc, uint32_t v) { cap_cc[cap_n] = cc; cap_v[cap_n] = v; cap_n++; }
+static uint32_t test_ch = 14;
+#define GO_EMIT(cc, v) test_emit((cc), (v))
+#define GO_CH() test_ch
+#include "../firmware/src/gesture_out.c"
+
+int main(void)
+{
+    /* switch: engage emits 127 on base+id, release emits 0, dedup repeats */
+    go_switch(GO_MUTE1, 1);
+    assert(cap_n == 1 && cap_cc[0] == 28 && cap_v[0] == 127);
+    go_switch(GO_MUTE1, 1);                  /* same state: nothing */
+    assert(cap_n == 1);
+    go_switch(GO_MUTE1, 0);
+    assert(cap_n == 2 && cap_v[1] == 0);
+
+    /* value: dedup equal values, pass changes */
+    go_value(GO_MACRO1, 64);
+    go_value(GO_MACRO1, 64);
+    go_value(GO_MACRO1, 65);
+    assert(cap_n == 4 && cap_cc[2] == 47 && cap_v[3] == 65);
+
+    /* value: the top of the range (127) dedups too, no uint8_t wrap in the stored state */
+    go_value(GO_MACRO2, 127);
+    assert(cap_n == 5 && cap_v[4] == 127);
+    go_value(GO_MACRO2, 127);
+    assert(cap_n == 5);
+
+    /* channel off: nothing emitted */
+    test_ch = 0;
+    go_switch(GO_FILL, 1);
+    assert(cap_n == 5);
+    test_ch = 14;
+
+    /* contract spot checks: fill 40, solo6 46, scene 55, lane4 59 */
+    go_switch(GO_FILL, 1);  assert(cap_cc[cap_n - 1] == 40);
+    go_switch(GO_SOLO6, 1); assert(cap_cc[cap_n - 1] == 46);
+    go_value(GO_SCENE, 7);  assert(cap_cc[cap_n - 1] == 55 && cap_v[cap_n - 1] == 7);
+    go_switch(GO_LANE4, 1); assert(cap_cc[cap_n - 1] == 59);
+
+    puts("gesture_out_test OK");
+    return 0;
+}
