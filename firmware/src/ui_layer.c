@@ -1353,7 +1353,7 @@ static void layer_cards(uint32_t l)
             const param_desc_t *d = track_desc(TSEL, id);
             int out;
             int32_t o = throw_value(song.sel, c, &out) - TSEL->p[id], r = d->max - d->min;
-            char val[12] = {o < 0 ? '-' : '+'};
+            char val[12] = {o < 0 ? '-' : '+'};     /* (gesture_poll mirrors this gauge's formula for GO_THROW1..4) */
             fmt_int(val + 1, o < 0 ? -o : o);
             draw_column(c, c ? TL[c] : d->label, val, "", out ? VR_ACCENT : VR_LIVE, 500 + o * 500 / (r ? r : 1),
                         param_icon(d, TSEL->p[id]));

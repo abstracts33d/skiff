@@ -1495,6 +1495,7 @@ static void mute_switch(uint32_t k)
  * they are). (Before phase 5 they were the settings', in favorites bytes no engine uses, factory[14][0] ..
  * factory[15][17]; (2.0) settings_persist.c clears them from a record of before Skiff's mark at [15][24]) */
 #define SCENES 16u
+_Static_assert(SCENES == BANK_SLOTS, "gesture_poll's scene guard");   /* (ui_layer.c: it sends a scene below BANK_SLOTS) */
 #define SCENE_MEM(i) (lists.scene[(i)])
 _Static_assert(5u * SCENES + 2u == PROJ_SCENES && 3u * SCENES + 2u == PROJ_SC2, "the scenes' bytes");
 static uint8_t scene_last = 0xFFu;                 /* the scene recalled or stored last (its key lit); 0xFF none */

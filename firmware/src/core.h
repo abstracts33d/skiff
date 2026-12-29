@@ -57,6 +57,11 @@ _Static_assert(NTRK <= 8 && NPART < VOICES_1CORE && VOICES_2CORE <= NVOICE * NPA
 #define FELUCCA_FM4 0            /* the DIGITAL engine (eng_digital.c, four-operator FM): kept in the tree, not built
                                   * by default; replaced by FM6, its sounds convert (fm4_convert.c) */
 #endif
+#ifndef HYP_LAYOUT
+#define HYP_LAYOUT 0             /* the FX layer's keys as the HYP-1 firmware arranges them (27 keys: perform.c,
+                                  * seq.c perf_key, ui_layer.c), with SAVE held in the layer latching what is tapped.
+                                  * 0: Skiff's own map, unchanged */
+#endif
 #ifndef FELUCCA_LEGACY
 #define FELUCCA_LEGACY 0         /* (2.0, Tier B: design/TIER_B.md 10) the formats of before and their conversions: projects
                                   * FUN1..FUN9, SKF1, SKF2 (project.c, bank.c proj_migrate), user presets 1..3 and DIGITAL
