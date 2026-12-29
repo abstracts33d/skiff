@@ -569,6 +569,10 @@ static void mute_keys(uint32_t l, uint32_t keys)
         }
     }
     perf_cut = mk.cut;
+    for (p = 0; p < NTRK; p++)                              /* every pass: the tap toggle, the hold cut and PERFORM's
+                                                              * staged mutes landing (launch.c, the ISR) all show up
+                                                              * here, so this is the one safe place to tell GO */
+        go_switch(GO_MUTE1 + p, trk[p].p[P_MUTE] || trk_cut(p));
 }
 
 /* a key pressed in layer l (k: 0 = F3 .. 26 = G5) */
@@ -596,6 +600,7 @@ static void layer_key(uint32_t l, uint32_t k)
     } else if (l == LAYER_EDIT && p < NLANE && drum_track(TSEL)) {   /* ((1.3, from Felucca 1.4.1) black keys 1..8:
                                                          * the lanes' MUTE, latched (eng_drum.c drum_mute) */
         drum_mute[song.sel] ^= (uint8_t)(1u << p);
+        go_switch(GO_LANE1 + p, (drum_mute[song.sel] >> p) & 1u);
         ui_say(drum_lane_name(TSEL, p), (drum_mute[song.sel] >> p) & 1u ? " MUTED" : " ON");
         ui.force = 1;
     } else if (l == LAYER_REC) {
@@ -628,8 +633,12 @@ static void layer_keys(uint32_t keys)
         if ((lys.solo >> k) & 1u)
             s |= 1u << glo_white(k);               /* ((Skiff phase 6) the track it solos) */
     perf_solo = (uint8_t)s;
+    for (k = 0; k < NTRK; k++)                          /* every pass: a solo ending (the key let go, the layer
+                                                          * closed) clears here too, so release always sends 0 */
+        go_switch(GO_SOLO1 + k, (perf_solo >> k) & 1u);
     lys.fill &= kb_layer;                               /* (Skiff) FILL: while its key is held in the layer */
     seq_fill = lys.fill != 0u;
+    go_switch(GO_FILL, seq_fill);
 }
 
 /* KNOB 1..4 in the open layer: its own (FX macros, GLO levels, EDIT's sound), else the four of its page */
@@ -732,6 +741,8 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
     }
     if ((mine & 2u) && lys.l == LAYER_EDIT && drum_track(TSEL)) {   /* ((2.0.1, #54) OCT+: every lane on at once, as a */
         drum_mute[song.sel] = 0;                        /* build-up's release (the black keys mute them one by one) */
+        for (k = 0; k < NLANE; k++)
+            go_switch(GO_LANE1 + k, 0);
         ui_message("ALL LANES ON");
         ui.force = 1;
     }
@@ -746,6 +757,8 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
                 undo_step(0);                           /* (the copy from its first load) */
             lys.loaded = 0;
             memcpy(drum_mute, lys.mute, sizeof drum_mute);   /* ((1.3) the lanes' mutes as it opened) */
+            for (k = 0; k < NLANE; k++)
+                go_switch(GO_LANE1 + k, (drum_mute[song.sel] >> k) & 1u);
         } else if (lys.l == LAYER_SEQ || lys.l == LAYER_REC) {
             track_t *t = &trk[lys.trk % NTRK];
             if (lys.loaded)                             /* (SAVE held then: the tools / the clear again) */

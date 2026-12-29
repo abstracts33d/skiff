@@ -111,6 +111,7 @@ static struct { uint32_t stage; } felucca_dbg;
 #ifndef FELUCCA_VERSION
 #define FELUCCA_VERSION "TEST"
 #endif
+#include "../firmware/src/gesture_out.c"               /* (Skiff) the gesture CC contract out: ui_layer.c calls it */
 #include "../firmware/src/gfx.c"
 #include "../firmware/src/panel.c"
 #include "../firmware/src/ui.c"

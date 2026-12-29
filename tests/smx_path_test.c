@@ -94,6 +94,7 @@ static void fl_inval(uint32_t off, uint32_t n) { (void)off; (void)n; }
 static int fl_erase4k(uint32_t off, uint32_t *took) { *took = 0; return st_erase(off); }
 static int fl_write(uint32_t off, const void *p, uint32_t n) { return st_prog(off, p, n); }
 
+#include "../firmware/src/gesture_out.c"               /* (Skiff) the gesture CC contract out: ui_layer.c calls it */
 #include "../firmware/src/gfx.c"
 #include "../firmware/src/panel.c"
 #include "../firmware/src/ui.c"
