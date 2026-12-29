@@ -3557,6 +3557,13 @@ static int test_samples_page(void)
 static uint32_t black(uint32_t b) { return key_at(1, b); }
 static void lay_combo(uint32_t btn, uint32_t k) { btn_down(btn); key_down(k); frame(); }
 static void oct_back(void) { btn_down(B_OCTDN); frame(); btn_up(B_OCTDN); frame(); }
+/* the gesture CC ring slot i (an mo_w count, not yet % MQO): cc at v, GESTURE OUT's channel (gesture_out.c GO_EMIT) */
+static int go_cc_at(uint32_t i, uint32_t cc, uint32_t v)
+{
+    uint32_t p = midi_out_q[i % MQO];
+    return (p & 0xFFu) == 0x0Bu && ((p >> 8) & 0xFFu) == (0xB0u | ((go_channel() - 1u) & 15u)) &&
+           ((p >> 16) & 0xFFu) == cc && ((p >> 24) & 0xFFu) == v;
+}
 
 static int test_quick_layers(void)
 {
@@ -3607,7 +3614,9 @@ static int test_quick_layers(void)
     ui_power_on();
     usb.config = 1; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
     lay_combo(B_GLO, black(1));
-    ok = !trk[1].p[P_MUTE] && trk_cut(1) && ui.layer == LAYER_GLO && !gates() && mo_w == mo;   /* ((2.0, D 1A) down: cut */
+    ok = !trk[1].p[P_MUTE] && trk_cut(1) && ui.layer == LAYER_GLO && !gates() &&          /* ((2.0, D 1A) down: cut */
+         mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_MUTE2, 127u);   /* the gesture CC out: T2 MUTE engaged (CC 29,
+                                                                          * 127), no note (0x9x/0x8x) packet */
     {
         uint32_t t0 = fm1_ms;                                         /* (leds_at sets the clock: the press's put back) */
         a = leds_at(0); b2 = leds_at(250);
@@ -3617,8 +3626,10 @@ static int test_quick_layers(void)
     ok &= ((a ^ b2) >> white(0)) & 1u && ((a ^ b2) >> white(8)) & 1u && ((a ^ b2) >> white(7)) & 1u &&
           ((a ^ b2) >> white(4)) & 1u;          /* (Skiff: (#11) F4 is FILL, C4 SOLO T5, G4 TAP: they breathe) */
     key_up(black(1)); btn_up(B_GLO); frame();
-    bad += check("GLO + black key 2: cut while down, a tap: T2 MUTE latched (SET), silent, no MIDI; LEDs: sounding lit, "
-                 "muted dark", ok && trk[1].p[P_MUTE] == 1 && !trk_cut(1) && !ui.layer);
+    bad += check("GLO + black key 2: cut while down, a tap: T2 MUTE latched (SET), silent (no notes; the mute CC out), "
+                 "LEDs: sounding lit, muted dark",
+                 ok && trk[1].p[P_MUTE] == 1 && !trk_cut(1) && !ui.layer && mo_w == mo + 1u);   /* the cut-then-latch
+                                                                          * stays "muted": one CC, no release here */
     lay_combo(B_GLO, black(1)); key_up(black(1)); frame();
     key_down(white(6)); key_up(white(6)); frame();
     lay_combo(B_GLO, black(2)); key_up(black(2)); frame();
@@ -6285,13 +6296,17 @@ static int test_layer_lock(void)
         uint32_t mo = (MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF, mo_w);   /* ((2.2) the keys as pressed, no clock: as written) */
         int16_t l0 = trk[0].p[P_LEVEL];
         key_down(black(1)); frame(); key_up(black(1)); frame();
-        ok = trk[1].p[P_MUTE] == 1 && !gates() && mo_w == mo;
+        ok = trk[1].p[P_MUTE] == 1 && !gates() &&
+             mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_MUTE2, 127u);   /* the tap: T2 MUTE engaged, no note */
         turn(EN_K1, 3);
         ok &= trk[0].p[P_LEVEL] == l0 + 3 && str_eq(cur_page()->title, "ENV");
         press(B_OCTDN);                                 /* OCT-: the mix put back, still locked */
-        ok &= !trk[1].p[P_MUTE] && trk[0].p[P_LEVEL] == l0 && msg_is("UNDONE: MIX") && ui.lock == LAYER_GLO;
+        ok &= !trk[1].p[P_MUTE] && trk[0].p[P_LEVEL] == l0 && msg_is("UNDONE: MIX") && ui.lock == LAYER_GLO &&
+              mo_w == mo + 2u && go_cc_at(mo + 1u, GO_CC_BASE + GO_MUTE2, 0u);   /* OCT- puts the mute back: T2 MUTE
+                                                                                  * released, no note */
     }
-    bad += check("  GLO locked: a black key mutes (silent, no MIDI), KNOB 1 T1 LEVEL, OCT- puts back, still locked", ok);
+    bad += check("  GLO locked: a black key mutes (silent, no notes; the mute CC out), KNOB 1 T1 LEVEL, OCT- puts back "
+                 "(the CC releases), still locked", ok);
     ui_power_on();
     go_title("ENV"); frame();
     shift_lock(B_FX); frames(100);
