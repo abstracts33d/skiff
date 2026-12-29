@@ -154,9 +154,9 @@ static uint32_t perf_len(uint32_t e)
     uint32_t i, b = beat_samples();
     if (!((PF_REPEAT >> e) & 1u))
         return e == PF_REV ? b / 2u : 0u;
-    for (i = 0; i < 5u && PF_RATE[i][0] != e; i++)
-        ;
-    while (i < 5u && b * PF_RATE[i][1] / PF_RATE[i][2] > PB_MAX)
+    for (i = 0; i < NELEM(PF_RATE) - 1u && PF_RATE[i][0] != e; i++)   /* both loops stop at the last row: 1/32 is the */
+        ;                                                             /* floor and needs no fit check */
+    while (i < NELEM(PF_RATE) - 1u && b * PF_RATE[i][1] / PF_RATE[i][2] > PB_MAX)
         i++;
     return b * PF_RATE[i][1] / PF_RATE[i][2];
 }
