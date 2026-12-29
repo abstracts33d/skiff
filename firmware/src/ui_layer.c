@@ -52,8 +52,12 @@ typedef struct {
 } layer_t;
 static const layer_t LAYERS[LAYER_N] = {
     {0, 0, 0, "", {{0, 0}, {0, 0}, {0, 0}}},
+#if HYP_LAYOUT
+    {B_FX, LK_HOLD, FAM_HOME, "[FX] HOLD", {{KC_WHITE, "FX / MUTE"}, {KC_BLACK, "FX / SOLO"}, {KC_K14, "MACROS"}}},
+#else
     {B_FX, LK_HOLD, FAM_HOME, "[FX] HOLD", {{KC_WHITE, "EFFECTS"}, {KC_BLACK, "MUTE"}, {KC_K14, "MACROS"}}},   /* (LET GO: the
                                                      * header's HOLD; (2.0, D 1A) BLACK: GLO's MUTE) */
+#endif
     {B_GLO, LK_SET, FAM_HOME, "[GLO] SET", {{KC_PLAY, "RESTART"}, {KC_OCTDN, "UNDO"}, {KC_GLO, "DONE"}}},
     {B_SCL, LK_SET, FAM_SCL, "[SEL] SET", {{KC_KEYS, "ROOT"}, {KC_OCTDN, "UNDO"}, {KC_SCL, "DONE"}}},
     {B_EDIT, LK_SET, FAM_HOME, "[EDIT] SET", {{KC_KEYS, "ENGINE"}, {KC_OCTDN, "UNDO"}, {KC_EDIT, "DONE"}}},
@@ -75,7 +79,11 @@ static const page_t *ly_page(uint32_t l) { return l == LAYER_SCL ? &LY_SCL : l =
 #define LY_INIT ((uint32_t)NENG_SHOWN) /* EDIT: the white key of INIT, the one after the engines (14: F5), its map cell */
 typedef char ly_init_fits[LY_INIT < 16u ? 1 : -1];   /* (a white key: F3 .. G5) */
 #define layer_seen (favorites.factory[15][31])   /* bit l: layer l opened once (a byte no engine uses) */
+#if HYP_LAYOUT                                    /* ((HYP_LAYOUT) SAVE held: what is tapped locks on or off) */
+static const khint_t FX_LATCH_FOOT[3] = {{KC_KEYS, "LOCK ON / OFF"}, {KC_OCTDN, "ALL OFF"}, {0, 0}};
+#else
 static const khint_t FX_LATCH_FOOT[3] = {{KC_WHITE, "ON / OFF"}, {KC_BLACK, "MUTE"}, {KC_OCTDN, "ALL OFF"}};
+#endif
 static const khint_t GLO_LOCK_FOOT[3] = {{KC_OCTDN, "UNDO"}, {KC_GLO, "DONE"}, {0, 0}};   /* (locked: PLAY plays) */
 static const khint_t EU_FOOT[3] = {{KC_OCTUP, "APPLY"}, {KC_OCTDN, "CANCEL"}, {0, 0}};   /* ((1.3) SEQ TOOLS' EUCLID open) */
 
@@ -113,11 +121,13 @@ static uint32_t layer_bits(void)
     return m;
 }
 static uint32_t layer_btn(void) { return LAYERS[ui.layer % LAYER_N].btn; }
-static const char *layer_head(void) { return ui.layer == LAYER_FX && perf_latch_on ? "[FX] LATCH" : LAYERS[ui.layer % LAYER_N].head; }
+static const char *layer_head(void) { return ui.layer == LAYER_FX && perf_latch_on ? (HYP_LAYOUT ? "[FX] LOCK" : "[FX] LATCH") : LAYERS[ui.layer % LAYER_N].head; }
 static uint32_t layer_open(void) { return ui.ly && (ui.ly_t0 & LY_OPEN) && ly_down(ui.ly) && layer_allowed() ? ui.ly : 0u; }
-static int layer_set_open(void)                 /* (FX LATCH: FX is one too, OCT- turns all off) */
+static int layer_set_open(void)                 /* (FX LATCH: FX is one too, OCT- turns all off; (HYP_LAYOUT) the FX
+                                                 * layer always, since its locks outlast it and OCT- is the way out) */
 {
-    return layer_open() && (LAYERS[layer_open()].kind == LK_SET || (layer_open() == LAYER_FX && perf_latch_on));
+    return layer_open() && (LAYERS[layer_open()].kind == LK_SET ||
+                            (layer_open() == LAYER_FX && (HYP_LAYOUT || perf_latch_on)));
 }
 static uint32_t layer_held(void) { return ui.ly && ly_down(ui.ly) && layer_allowed(); }
 
@@ -162,8 +172,11 @@ static void layer_let_go(uint32_t quiet)
 {
     if (eu.on)                                          /* ((1.3) SEQ TOOLS: an open EUCLID is applied) */
         eu_close(&trk[lys.trk % NTRK], 1);
+#if !HYP_LAYOUT                                         /* ((HYP_LAYOUT) a SAVE lock outlasts the layer: only OCT-,
+                                                         * the menu or a dialog turns it off) */
     if (ui.ly == LAYER_FX)                              /* (a lock let go: its latched effects with it) */
         perf_latched = 0;
+#endif
     upin.pin = 0;                                       /* ((2.0) SEQ TOOLS', REC's put-back: the ring as ever) */
     upin.pin_next = 0;
     lys.clr_t = 0;
@@ -188,7 +201,9 @@ static void layer_let_go(uint32_t quiet)
 static void layer_lock_input(uint32_t pressed)
 {
     uint32_t keep = 1u << panel.btn[B_PLAY] | 1u << panel.btn[B_REC] | 1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP] |
-                    (ui.lock == LAYER_PERF && perf_scenes() ? 1u << panel.btn[B_SAVE] : 0u);
+                    ((ui.lock == LAYER_PERF && perf_scenes()) ||
+                     (HYP_LAYOUT && ui.lock == LAYER_FX) ? 1u << panel.btn[B_SAVE] : 0u);   /* ((HYP_LAYOUT) SAVE is
+                                                         * the FX layer's: held, what is tapped latches) */
     if (!ui.lock)
         return;
     if (pressed & ly_bit(ui.lock))
@@ -535,6 +550,36 @@ static uint32_t glo_white(uint32_t k)
     return !key_black(k) && p < sizeof GLO_W ? GLO_W[p] : GW_NONE;
 }
 
+/* key F3 = 0 .. G5 = 26 of white key w / black key b, the inverse of key_place (seq.c) for the 27 keys */
+#define KEY_WHITE(w) (12u * ((w) / 7u) + ((w) % 7u < 4u ? 2u * ((w) % 7u) : 2u * ((w) % 7u) - 1u))
+#define KEY_BLACK(b) (12u * ((b) / 5u) + ((b) % 5u < 3u ? 1u + 2u * ((b) % 5u) : 2u + 2u * ((b) % 5u)))
+
+/* the key track t's MUTE is on in layer l: GLO's, PERFORM's and FX's black key t; (HYP_LAYOUT) the FX layer's white
+ * key HYP_MUTE0 + t instead. The press and its release may be read in different layers, so this takes one */
+static uint32_t mute_key(uint32_t l, uint32_t t)
+{
+#if HYP_LAYOUT
+    if (l == LAYER_FX)
+        return KEY_WHITE(HYP_MUTE0 + t);
+#else
+    (void)l;
+#endif
+    return KEY_BLACK(t);
+}
+
+/* the track key k solos, GW_NONE none: GLO's white keys (GLO_W); (HYP_LAYOUT) the FX layer's black keys 6..11, which
+ * GLO never uses for one, so the two maps need no layer to tell them apart */
+static uint32_t solo_trk(uint32_t k)
+{
+#if HYP_LAYOUT
+    if (key_black(k)) {
+        uint32_t p = key_place(k);
+        return p >= HYP_SOLO0 && p < HYP_SOLO0 + NTRK ? p - HYP_SOLO0 : (uint32_t)GW_NONE;
+    }
+#endif
+    return glo_white(k);
+}
+
 /* (2.0, D 1A, design/mockups/v2_mutes.png) the black keys 1..6 in GLO, FX and PERFORM: each track's MUTE, alike. A tap
  * (let go within MENU's HOLD) toggles it, latched and saved: GLO's and FX's at once, PERFORM's at its LAUNCH point
  * (mute_switch); held, the track is cut while it is: FX's from the press (the ISR: perf_held), GLO's from the press,
@@ -546,18 +591,17 @@ static int trk_cut(uint32_t t)                          /* track t cut by a blac
 }
 static void mute_keys(uint32_t l, uint32_t keys)
 {
-    uint32_t k, p, b, now = fm1_ms, hold = HOLD_MS[settings_hold % 4u];
-    for (k = 0; k < 27u; k++) {
-        if (!key_black(k) || (p = key_place(k)) >= NTRK)
-            continue;
+    uint32_t p, b, now = fm1_ms, hold = HOLD_MS[settings_hold % 4u];
+    for (p = 0; p < NTRK; p++) {                        /* (the keys of the tracks, since which key a track's MUTE is
+                                                         * on depends on the layer: mute_key) */
         b = 1u << p;
-        if (((keys >> k) & 1u) && (l == LAYER_GLO || l == LAYER_FX || l == LAYER_PERF)) {
+        if (((keys >> mute_key(l, p)) & 1u) && (l == LAYER_GLO || l == LAYER_FX || l == LAYER_PERF)) {
             mk.dn |= (uint8_t)b;
             mk.l[p] = (uint8_t)l;
             mk.t0[p] = now;
             if (l == LAYER_GLO)
                 mk.cut |= (uint8_t)b;
-        } else if ((mk.dn & b) && !((kb_layer >> k) & 1u)) {   /* let go: a tap toggles it */
+        } else if ((mk.dn & b) && !((kb_layer >> mute_key(mk.l[p], p)) & 1u)) {   /* let go: a tap toggles it */
             mk.dn &= (uint8_t)~b;
             mk.cut &= (uint8_t)~b;
             if (now - mk.t0[p] < hold && mk.l[p] == LAYER_PERF)
@@ -590,6 +634,14 @@ static void layer_key(uint32_t l, uint32_t k)
         } else if (w == GW_TAP) {
             glo_tap();
         }
+#if HYP_LAYOUT
+    } else if (l == LAYER_FX && key_black(k)) {         /* (HYP_LAYOUT) the black keys' SOLO and FILL (the effects and
+                                                         * the MUTEs are the whites': the ISR, and mute_keys) */
+        if (p >= HYP_SOLO0 && p < HYP_SOLO0 + NTRK)
+            lys.solo |= 1u << k;
+        else if (p == HYP_FILL)
+            lys.fill |= 1u << k;
+#endif
     } else if (l == LAYER_SCL) {
         TSEL->p[P_ROOT] = (int16_t)((k + 5u) % 12u);    /* the key's note name (F3 = F) */
     } else if (l == LAYER_EDIT && !key_black(k)) {
@@ -622,10 +674,21 @@ static void layer_key(uint32_t l, uint32_t k)
 /* the 14 FX keys, PF_R8 .. PF_VIN order (PF_ICON's), to their contract ids: repeats and REVERSE / TAPE STOP / LPF /
  * HPF / GATE / DUB keep their own names; FREEZE, OCT UP, OCT DN, FLANGE, VINYL take the otherwise-unused RPT12 RPT14
  * RPT16R CRUSH GATE8 (every key sends something; a HYP-1 layout remap makes this identity-by-position) */
+#if HYP_LAYOUT
+/* (HYP_LAYOUT) the HYP-1 map makes this identity by position, as the contract was written for. The effects it has no
+ * key for send nothing: GO_N, which go_switch drops, so no id is sent by two keys */
+static const uint8_t GO_OF_PF[PF_M1] = {
+    [PF_R2] = GO_RPT12, [PF_R4] = GO_RPT14, [PF_R6] = GO_RPT16R, [PF_R8] = GO_RPT18, [PF_R16] = GO_RPT116,
+    [PF_R32] = GO_RPT132, [PF_REV] = GO_REVERSE, [PF_TAPE] = GO_TAPESTOP, [PF_LPF] = GO_LPF, [PF_HPF] = GO_HPF,
+    [PF_GATE] = GO_GATE16, [PF_GT8] = GO_GATE8, [PF_ETHR] = GO_ECHOTHROW, [PF_CRU] = GO_CRUSH,
+    [PF_FRZ] = GO_N, [PF_OUP] = GO_N, [PF_ODN] = GO_N, [PF_DUB] = GO_N, [PF_FLG] = GO_N, [PF_VIN] = GO_N,
+};
+#else
 static const uint8_t GO_OF_PF[PF_M1] = {
     GO_RPT18, GO_RPT116, GO_RPT132, GO_REVERSE, GO_LPF, GO_HPF, GO_TAPESTOP,
     GO_RPT12, GO_RPT14, GO_RPT16R, GO_GATE16, GO_ECHOTHROW, GO_CRUSH, GO_GATE8,
 };
+#endif
 
 /* every pass: the FX keys' engaged state (held or latched, perform.c's ISR writers), the macros (perf_k), the
  * selected track's throws (throw.c, the glide included) and the scene (bank.c scene_now). perf_held / perf_latched /
@@ -664,7 +727,8 @@ static void layer_keys(uint32_t keys)
     lys.solo &= kb_layer;
     for (k = 0; k < 27u; k++)
         if ((lys.solo >> k) & 1u)
-            s |= 1u << glo_white(k);               /* ((Skiff phase 6) the track it solos) */
+            s |= 1u << solo_trk(k);                /* ((Skiff phase 6) the track it solos; GW_* land past bit 7, which
+                                                    * the uint8_t below drops) */
     perf_solo = (uint8_t)s;
     for (k = 0; k < NTRK; k++)                          /* every pass: a solo ending (the key let go, the layer
                                                           * closed) clears here too, so release always sends 0 */
@@ -758,7 +822,7 @@ static void layer_oct_open(uint32_t pressed)
 {
     uint32_t l = ui.ly, oct = 1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP];
     if ((pressed & oct) && l && !(ui.ly_t0 & (LY_OPEN | LY_DEAD)) && layer_held() &&
-        (LAYERS[l].kind == LK_SET || (l == LAYER_FX && perf_latch_on))) {
+        (LAYERS[l].kind == LK_SET || (l == LAYER_FX && (HYP_LAYOUT || perf_latch_on)))) {
         ui.ly_t0 |= LY_OPEN | LY_COMBO;
         layer_opened(l);
     }
@@ -851,6 +915,25 @@ static uint32_t layer_leds(uint32_t *br)
     uint32_t mask = scale_mask(TSEL), root = (uint32_t)TSEL->p[P_ROOT] % 12u;
     for (k = 0; k < 27u; k++) {
         uint32_t p = key_place(k), b = (uint32_t)key_black(k), on = 0, can = 0, e;
+#if HYP_LAYOUT
+        if (l == LAYER_FX) {                            /* (HYP_LAYOUT) the whites' MUTEs and the blacks' SOLOs as
+                                                         * GLO's; FILL lit while it runs; the effects breathe */
+            uint32_t t = b ? solo_trk(k) : (uint32_t)GW_NONE;
+            e = perf_key(k);
+            if (e >= PF_M1 && e < PF_N) {
+                on = glo_sounding(e - PF_M1);
+            } else if (t < NTRK) {
+                on = (perf_solo >> t) & 1u;
+                can = 1;
+            } else if (b && p == HYP_FILL) {
+                on = seq_fill;
+                can = 1;
+            } else {
+                can = e < PF_N && ((ok >> e) & 1u);
+                on = can && ((held >> e) & 1u);
+            }
+        } else if (l == LAYER_GLO) {                    /* sounding lit; SOLO held lit, the others, C4, F4 breathe; */
+#else
         if (l == LAYER_FX && b) {                       /* ((2.0, D 1A) the black keys as GLO's: sounding lit) */
             on = p < NTRK && glo_sounding(p);
         } else if (l == LAYER_FX) {                     /* effects breathe, held lit, a too-long REPEAT dark */
@@ -858,6 +941,7 @@ static uint32_t layer_leds(uint32_t *br)
             can = e < PF_N && ((ok >> e) & 1u);
             on = can && ((held >> e) & 1u);
         } else if (l == LAYER_GLO) {                    /* sounding lit; SOLO held lit, the others, C4, F4 breathe; */
+#endif
             e = glo_white(k);                           /* (Skiff) F4 FILL too */
             on = b ? p < NTRK && glo_sounding(p) : (e < NTRK && ((lys.solo >> k) & 1u)) || (e == GW_FILL && seq_fill);
             can = !b && (e < NTRK || e == GW_ALL || e == GW_FILL || (e == GW_TAP && !song.g[G_CLOCK]));
@@ -1048,6 +1132,52 @@ static void l6_mute(uint32_t k, uint32_t st, uint32_t icon)   /* (Skiff U2, R10)
     cv_text_on(x + 34 - b[2], y + CAP_IN(M, LM_H), &AF_M, d, idle ? T_TRK(k) : ink, fill);
 }
 
+#if HYP_LAYOUT
+/* (HYP_LAYOUT) the HYP-1 map: 16 white keys in two rows of 8 (the six REPEAT rates, REVERSE, TAPE STOP; then the
+ * tracks' MUTEs, LPF, HPF) and the 11 black ones in a row of their own, too narrow for an icon beside a word */
+#define LH_X(c) (6 + 29 * (int32_t)(c))
+#define LH_W 26
+#define LH_BX(c) (4 + 21 * (int32_t)(c))
+#define LH_BW 19
+static const uint8_t HYP_WICON[16] = {ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT,
+    ICON_X_REPEAT, ICON_X_REVERSE, ICON_X_TSTOP, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE,
+    ICON_CUTOFF, ICON_X_HPF};
+static const char *const HYP_WNAME[16] = {"2", "4", "6", "8", "16", "32", 0, 0, "1", "2", "3", "4", "5", "6", 0, 0};
+static const char *const HYP_BNAME[11] = {"16", "8", "TH", "CR", "FL", "1", "2", "3", "4", "5", "6"};
+static void lhblack(uint32_t c, const char *word, uint32_t st)
+{
+    int32_t x = LH_BX(c);
+    uint16_t ink, fill = lc_fill(st, &ink);
+    fill = lc_box(x, LM_Y, LH_BW, LM_H, fill);
+    GFX_HOOK_ALIGN(x, LM_Y, x + LH_BW, LM_Y + LM_H, AL_HV, "HYP black key cell word centred");
+    cv_text_in(x, LM_Y + CAP_IN(S, LM_H), LH_BW, &AF_S, word, ink, fill);
+}
+static void layer_fx(void)
+{
+    uint32_t held = perf_kill ? 0u : perf_held | perf_latched, act = perf_act, ok = perf_avail(), c, e;
+    char n[3] = {0, 0, 0};
+    lc_w = LH_W;
+    for (c = 0; c < 16u; c++) {
+        uint32_t st;
+        if (c % 8u == 0u)
+            GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H | AL_CELLS | AL_N(8u), "FX cells' row centred");
+        e = HYP_W[c];
+        st = e >= PF_M1 ? (trk[e - PF_M1].p[P_MUTE] || trk_cut(e - PF_M1) ? LS_MUTE : LS_OFF)
+           : !((ok >> e) & 1u) ? LS_DIM : !((held >> e) & 1u) ? LS_OFF : (act >> e) & 1u ? LS_HELD : LS_WAIT;
+        n[0] = W_NOTE[c];
+        lcell(LH_X(c % 8u), c < 8u ? 4 : 50, LC_H, n, HYP_WICON[c], HYP_WNAME[c], st);
+    }
+    lc_w = LC_W;
+    for (c = 0; c < 11u; c++) {                         /* GATE 1/16, GATE 1/8, ECHO THROW, CRUSH, FILL, SOLO 1..6 */
+        uint32_t t = c >= HYP_SOLO0 ? c - HYP_SOLO0 : NTRK, st;
+        e = HYP_B[c];
+        st = t < NTRK ? ((perf_solo >> t) & 1u ? LS_HELD : LS_OFF)
+           : c == HYP_FILL ? (seq_fill ? LS_HELD : LS_OFF)
+           : !((held >> e) & 1u) ? LS_OFF : (act >> e) & 1u ? LS_HELD : LS_WAIT;
+        lhblack(c, HYP_BNAME[c], st);
+    }
+}
+#else
 static void layer_fx(void)
 {
     uint32_t held = perf_kill ? 0u : perf_held | perf_latched, act = perf_act, ok = perf_avail(), e;
@@ -1064,6 +1194,7 @@ static void layer_fx(void)
     for (e = 0; e < NTRK; e++)                          /* ((2.0, D 1A) the black keys 1..6 as GLO's: MUTE, a hold */
         l6_mute(e, trk[e].p[P_MUTE] || trk_cut(e) ? LS_MUTE : LS_OFF, ICON_MUTE);   /* cutting) */
 }
+#endif
 static void layer_glo(void)
 {
     uint32_t e;

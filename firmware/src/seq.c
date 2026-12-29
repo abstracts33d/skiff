@@ -1004,11 +1004,25 @@ static void input_off(track_t *t, uint32_t note)
 
 /* the effect of key k in the FX layer (PF_N none): the first PF_M1 white keys (F3 .. E5) in order, black keys
  * 1..6 (F#3 .. F#4) the tracks' cuts while held ((2.0) a tap: their MUTE, ui_layer.c mute_keys) */
+#if HYP_LAYOUT
+/* (HYP_LAYOUT) the HYP-1 arrangement instead: all 16 white keys and 11 black ones. The blacks' FILL and SOLOs are
+ * the main loop's (ui_layer.c layer_key), so no effect here; the whites' MUTEs are the cuts, as the blacks were */
+static const uint8_t HYP_W[16] = {PF_R2, PF_R4, PF_R6, PF_R8, PF_R16, PF_R32, PF_REV, PF_TAPE,
+    PF_M1, PF_M1 + 1u, PF_M1 + 2u, PF_M1 + 3u, PF_M1 + 4u, PF_M1 + 5u, PF_LPF, PF_HPF};
+static const uint8_t HYP_B[11] = {PF_GATE, PF_GT8, PF_ETHR, PF_CRU, PF_N, PF_N, PF_N, PF_N, PF_N, PF_N, PF_N};
+_Static_assert(NTRK == 6u, "the HYP-1 map has a MUTE white and a SOLO black for each of six tracks");
+static uint32_t perf_key(uint32_t k)
+{
+    uint32_t p = key_place(k);
+    return !key_black(k) ? (p < 16u ? HYP_W[p] : PF_N) : p < 11u ? HYP_B[p] : PF_N;
+}
+#else
 static uint32_t perf_key(uint32_t k)
 {
     uint32_t p = key_place(k);
     return !key_black(k) ? (p < PF_M1 ? p : PF_N) : p < NTRK ? PF_M1 + p : PF_N;
 }
+#endif
 
 /* (2.1, #74) the notes key k plays on track t into kb_chord[k], their number: its chord (chord_build), a SOLO black key's
  * note alone (in_solo set for them). Not inlined: out of the audio ISR's own cost (tests/target_budget.txt) */

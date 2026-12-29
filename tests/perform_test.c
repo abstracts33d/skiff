@@ -239,16 +239,31 @@ static int test_too_long(void)
     ev_t ev[] = {{992, PF_R8 + 1}, {40000, -(PF_R8 + 1)}};
     test_signal(440, 12000, 277, 9000);
     run(72, 1, ev, 2, 50000);
+#if HYP_LAYOUT                                      /* (HYP-1's fallback: it plays at the next shorter rate instead) */
+    bad += check("(HYP_LAYOUT) REPEAT 1/8 at 72 BPM (417 ms, the loop holds 371): it plays, at the 1/16 that fits",
+                 !same(0, 40000) && perf_len(PF_R8) == perf_len(PF_R16) && perf_len(PF_R16) <= PB_MAX);
+#else
     bad += check("REPEAT 1/8 at 72 BPM (417 ms, the loop holds 371): nothing happens, bit for bit",
                  same(0, 50000) && !busy_seen && !sl_lent && !(perf_avail() & PF_BIT(PF_R8)));
+#endif
     run(120, 1, ev, 2, 50000);
     bad += check("REPEAT 1/8 at 120 BPM (250 ms): it plays", !same(0, 40000) && (perf_avail() & PF_BIT(PF_R8)));
     song.g[G_BPM] = 81;
+#if HYP_LAYOUT                                      /* (every REPEAT rate is always there, each falling back as it
+                                                     * must; only REVERSE can be too long) */
+    bad += check("(HYP_LAYOUT) every REPEAT rate stays, REVERSE (1/8) fits from 81 BPM; 1/2 1/4 1/6 fall back",
+                 (perf_avail() & PF_BIT(PF_REV)) && perf_len(PF_R2) <= PB_MAX && perf_len(PF_R4) <= PB_MAX &&
+                 perf_len(PF_R6) <= PB_MAX && perf_len(PF_R32) <= PB_MAX &&
+                 (song.g[G_BPM] = 80, !(perf_avail() & PF_BIT(PF_REV))) &&
+                 (song.g[G_BPM] = 170, perf_len(PF_R4) == beat_samples()) &&   /* 1 beat fits from 162 BPM */
+                 (song.g[G_BPM] = 40, perf_len(PF_R16) <= PB_MAX && perf_len(PF_R32) == beat_samples() / 8u));
+#else
     bad += check("  REPEAT 1/8 and REVERSE (1/8) fit from 81 BPM, 1/16 from 41",
                  (perf_avail() & PF_BIT(PF_R8) && perf_avail() & PF_BIT(PF_REV)) &&
                  (song.g[G_BPM] = 80, !(perf_avail() & PF_BIT(PF_R8)) && !(perf_avail() & PF_BIT(PF_REV))) &&
                  (song.g[G_BPM] = 41, perf_avail() & PF_BIT(PF_R16)) &&
                  (song.g[G_BPM] = 40, !(perf_avail() & PF_BIT(PF_R16))));
+#endif
     {   /* a REPEAT held while the tempo slows past its fit stops cleanly */
         uint32_t t;
         int32_t mx = 0;
@@ -273,8 +288,14 @@ static int test_too_long(void)
             }
         }
         perf_press(PF_R8, 0);
+#if HYP_LAYOUT                                      /* (it keeps the loop it started: the fallback picks a rate when
+                                                     * the key is pressed, and never cuts a running one off) */
+        bad += check("  (HYP_LAYOUT) a REPEAT 1/8 held while the tempo drops below its fit: it plays on, no click",
+                     pf.mode == BM_LOOP && sl_lent && mx < 4 * 190);
+#else
         bad += check("  a REPEAT 1/8 held while the tempo drops below its fit: it ends, no click",
                      pf.mode == BM_NONE && !sl_lent && mx < 4 * 190);
+#endif
     }
     return bad;
 }
@@ -416,8 +437,10 @@ static int test_keys(void)
         }
         fm1_in.buttons = 0;
         bad += check("the keys without an effect (white from F5, black past the tracks' mutes): silent, nothing held",
-                     ok && assigned == 0xAD7FFFu);  /* F3 .. G4 but G#4, the white A4 .. E5 ((phase 6) D#4 and F#4 mute T5
-                                                     * and T6; (phase 9) B4 .. E5 GATE DUB FLANGE VINYL) */
+                     ok && assigned == (HYP_LAYOUT ? 0x5AD5BFFu : 0xAD7FFFu));  /* F3 .. G4 but G#4, the white A4 .. E5
+                                                     * ((phase 6) D#4 and F#4 mute T5 and T6; (phase 9) B4 .. E5 GATE
+                                                     * DUB FLANGE VINYL). (HYP_LAYOUT) every white and the first four
+                                                     * blacks; FILL and the SOLO blacks are the main loop's */
         kb_mask = perf_mask = 0;
     }
     usb.config = 0;

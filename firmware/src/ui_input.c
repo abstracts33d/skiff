@@ -2203,7 +2203,13 @@ static void ui_input(void)
         if (trk[k].eng_req == ENGI_DIGITAL)             /* already): FM6 (fm4_convert.c) */
             fm4_track(&trk[k]);
 #endif
+#if HYP_LAYOUT                                          /* (HYP-1's lock: SAVE held while the FX layer is open, held or
+                                                         * locked. What is tapped meanwhile latches and stays when SAVE
+                                                         * and the layer go; its next tap alone turns it off) */
+    perf_latch_on = ui.ly == LAYER_FX && layer_held() && ((fm1_in.buttons >> panel.btn[B_SAVE]) & 1u);
+#else
     perf_latch_on = ui.lock == LAYER_FX;                /* ((Skiff U2) a locked FX layer latches: MENU > FX LATCH retired) */
+#endif
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
     rp_apply();                                         /* (MENU > CLICK, CLICK LEVEL, COUNT-IN: click.c, seq.c) */
     if (!ui.menu)

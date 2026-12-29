@@ -27,13 +27,35 @@
  * MENU > FX LATCH ON (#40, a hand that cannot hold FX, a key and a knob together): a key pressed with FX turns its
  * effect on, the next press turns it off (perf_latched; letting the key or FX go does nothing), the macros keep
  * their values when FX is let go, FX + OCT- turns everything off (ui_layer.c), so does the menu or a dialog.
+ * HYP_LAYOUT (core.h, the fork's build flag): the keys are the HYP-1 firmware's instead (seq.c perf_key, ui_layer.c
+ * the map and the main-loop keys). White keys F3 .. D4 REPEAT 1/2 1/4 1/6 1/8 1/16 1/32, E4 REVERSE, F4 TAPE STOP,
+ * G4 .. E5 the tracks' MUTEs, F5 LPF, G5 HPF; black keys F#3 GATE 1/16, G#3 GATE 1/8, A#3 ECHO THROW, C#4 CRUSH,
+ * D#4 FILL, F#4 .. F#5 the tracks' SOLOs. A REPEAT too long for the loop at the tempo plays at the next shorter
+ * rate (perf_len) where Skiff's map dims the key. ECHO THROW and CRUSH push their macro while engaged and leave
+ * KNOB 2 / 3 untouched (PF_THROW_IN, PF_CRUSH_IN). SAVE held while the layer is open is the latch (perf_latch_on,
+ * ui_input.c): what is tapped meanwhile stays on when SAVE and the layer go, and its next tap alone turns it off.
  * Chain: [REPEAT / REVERSE / TAPE / FREEZE] -> LPF -> HPF -> CRUSH, after the master level and before
  * master_out (the limiter); THROW and the mutes act before the buses (fx.c mix_block / mix_part).
  * Idle (no key, no knob, no ramp left) every stage is skipped: the output is bit-identical. */
 enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, PF_ODN, PF_GATE, PF_DUB, PF_FLG, PF_VIN,
+#if HYP_LAYOUT
+       PF_R2, PF_R4, PF_R6,                     /* (HYP_LAYOUT) the three longer REPEAT rates its map has keys for, */
+       PF_GT8, PF_ETHR, PF_CRU,                 /* GATE at the 1/8, and the ECHO THROW / CRUSH macros as keys */
+#endif
        PF_M1, PF_N = PF_M1 + NTRK };            /* ((Skiff phase 9) GATE .. VINYL: the mutes' bits moved, never stored) */
+_Static_assert(PF_N <= 32, "an effect is a bit of perf_held / perf_latched / perf_act");
 #define PF_BIT(e) (1u << (e))
+#if HYP_LAYOUT
+#define PF_REPEAT (0x7u | PF_BIT(PF_R2) | PF_BIT(PF_R4) | PF_BIT(PF_R6))   /* the six REPEAT rates */
+#define PF_GATES (PF_BIT(PF_GATE) | PF_BIT(PF_GT8))
+#define PF_CRU_DEPTH 70                       /* (HYP_LAYOUT) the CRUSH key's fixed depth, as KNOB 2 reads (0..100) */
+#define HYP_MUTE0 8u                          /* .. the white key of track 1's MUTE (G4), six in a row */
+#define HYP_FILL 4u                           /* .. the black key of FILL (D#4) */
+#define HYP_SOLO0 5u                          /* .. the black key of track 1's SOLO (F#4), six in a row */
+#else
 #define PF_REPEAT 0x7u                                         /* the three REPEAT rates */
+#define PF_GATES PF_BIT(PF_GATE)
+#endif
 #define PF_Q (PF_REPEAT | PF_BIT(PF_REV))                      /* start on the 1/16 */
 #define PF_HARM (PF_BIT(PF_OUP) | PF_BIT(PF_ODN))
 #define PF_BUF (PF_REPEAT | PF_BIT(PF_REV) | PF_BIT(PF_TAPE) | PF_BIT(PF_FRZ) | PF_HARM | PF_BIT(PF_FLG) | PF_BIT(PF_VIN))
@@ -111,6 +133,9 @@ static struct {
     int32_t td;                        /* THROW: the share of the dry mix sent, Q15 */
     int32_t mg[NTRK];                  /* mute gains, Q15 (32768 = open) */
     uint32_t gp0;                      /* (Skiff phase 9) GATE: the block's first sample in its 1/16, */
+#if HYP_LAYOUT
+    uint32_t gp8;                      /* .. (HYP_LAYOUT) GATE 1/8's, in its 1/8 */
+#endif
     int32_t gg;                        /* .. its gain, Q15 (32768 = open) */
     int32_t dd, dfb;                   /* DUB: the share of the dry mix sent, Q15; the delay's feedback (0: the song's) */
     int32_t vl[2], ck;                 /* VINYL: the low-pass, the crackle's pop */
@@ -118,6 +143,29 @@ static struct {
 } pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {[0 ... NTRK - 1] = 32768}, .gg = 32768};
 
 /* the loop length of a REPEAT / REVERSE (1/8) at the tempo, 44.1 kHz samples; 0 = not one */
+#if HYP_LAYOUT
+/* (HYP_LAYOUT) the six rates longest first, each as beats numerator / denominator: 1/2 is two beats, 1/4 one, 1/6
+ * two thirds, then Skiff's 1/8 1/16 1/32. HYP-1's fallback where Skiff dims the key: a rate too long for the loop at
+ * this tempo plays at the next shorter one (1/32, a beat's eighth, fits down to 20 BPM) */
+static const uint8_t PF_RATE[6][3] = {{PF_R2, 2, 1}, {PF_R4, 1, 1}, {PF_R6, 2, 3}, {PF_R8, 1, 2}, {PF_R16, 1, 4},
+                                      {PF_R32, 1, 8}};
+static uint32_t perf_len(uint32_t e)
+{
+    uint32_t i, b = beat_samples();
+    if (!((PF_REPEAT >> e) & 1u))
+        return e == PF_REV ? b / 2u : 0u;
+    for (i = 0; i < 5u && PF_RATE[i][0] != e; i++)
+        ;
+    while (i < 5u && b * PF_RATE[i][1] / PF_RATE[i][2] > PB_MAX)
+        i++;
+    return b * PF_RATE[i][1] / PF_RATE[i][2];
+}
+/* the effects that can run at the tempo: REVERSE longer than the loop cannot (a REPEAT falls back instead) */
+static uint32_t perf_avail(void)
+{
+    return beat_samples() > PB_MAX * 2u ? ~PF_BIT(PF_REV) : ~0u;
+}
+#else
 static const uint8_t PF_DEN[PF_REV + 1] = {2, 4, 8, 2};
 static uint32_t perf_len(uint32_t e) { return e <= PF_REV ? beat_samples() / PF_DEN[e] : 0u; }
 /* the effects that can run at the tempo: a REPEAT / REVERSE longer than the loop cannot */
@@ -129,6 +177,7 @@ static uint32_t perf_avail(void)
             m &= ~PF_BIT(e);
     return m;
 }
+#endif
 
 /* seq.c keyboard_block: a layer key down / up (e: PF_*, PF_N = no effect) */
 static void perf_press(uint32_t e, int down)
@@ -146,6 +195,14 @@ static void perf_press(uint32_t e, int down)
         }
         return;
     }
+#if HYP_LAYOUT
+    if (e < PF_M1 && (perf_latched & PF_BIT(e))) {   /* (HYP_LAYOUT) a latched effect, SAVE not held: its next tap
+                                                      * turns it off, and holds nothing meanwhile */
+        if (down)
+            perf_latched &= ~PF_BIT(e);
+        return;
+    }
+#endif
     if (down) {
         perf_held |= PF_BIT(e);
         perf_ord[e] = ++perf_seq;
@@ -153,6 +210,17 @@ static void perf_press(uint32_t e, int down)
         perf_held &= ~PF_BIT(e);
     }
 }
+
+/* what the THROW (KNOB 3) and CRUSH (KNOB 2) stages read. (HYP_LAYOUT) The ECHO THROW and CRUSH keys push them while
+ * they are engaged and leave the knobs alone, so letting the key go is already the value the hand left there: perf_k
+ * is the main loop's (ui_layer.c layer_knob), and the key's bit the ISR's, which is the side that reads them here */
+#if HYP_LAYOUT
+#define PF_THROW_IN (((pf.act >> PF_ETHR) & 1u) ? 32767 : perf_k[2] * 327)
+#define PF_CRUSH_IN (((pf.act >> PF_CRU) & 1u) ? PF_CRU_DEPTH : perf_k[1])
+#else
+#define PF_THROW_IN (perf_k[2] * 327)
+#define PF_CRUSH_IN (perf_k[1])
+#endif
 
 static void perf_start(void) { pf.ph = 0; pf.sync = 1; }      /* seq_start: a 1/16 starts with the transport */
 
@@ -225,7 +293,7 @@ static void perf_buf_select(uint32_t e)
 {
     if (e == pf.src && pf.next == PF_N)
         return;
-    if (e != PF_N && pf.mode == BM_LOOP && pf.state && e <= PF_REV && pf.src != PF_N &&
+    if (e != PF_N && pf.mode == BM_LOOP && pf.state && ((PF_Q >> e) & 1u) && pf.src != PF_N &&
         perf_len(e) <= 2u * pf.wr) {
         pf.xrp = pf.rp;
         pf.xlen = pf.len;
@@ -272,6 +340,9 @@ static __attribute__((noinline)) AUDIO_RAM int perf_begin(uint32_t n)
     }
     ph0 = pf.ph % pf.P;                             /* the 1/16 in this block (n: none) */
     bnd = ph0 ? (pf.P - ph0 < n ? pf.P - ph0 : n) : 0u;
+#if HYP_LAYOUT
+    pf.gp8 = pf.ph % (pf.P << 1);                   /* ((HYP_LAYOUT) GATE 1/8's place, in its 1/8) */
+#endif
     pf.ph += n;
     pf.gp0 = ph0;                                   /* (GATE's place) */
     pf.act &= held;                                 /* let go: at once */
@@ -361,7 +432,7 @@ static __attribute__((noinline)) void perf_pre_st(const int32_t *ml, const int32
                                                   int32_t *sr, uint32_t n)
 {
     uint32_t i;
-    int32_t m = perf_k[2] * 327, t = (pf.act >> PF_DUB) & 1u ? 32768 : 0;
+    int32_t m = PF_THROW_IN, t = (pf.act >> PF_DUB) & 1u ? 32768 : 0;
     for (i = 0; i < n; i++) {
         pf.td += clamp(m - pf.td, -SL_SLOPE, SL_SLOPE);
         if (pf.td) {
@@ -384,7 +455,7 @@ static __attribute__((noinline)) AUDIO_RAM void perf_pre(const int32_t *ml, cons
                                                int32_t *sr, uint32_t n)
 {
     uint32_t i;
-    int32_t m = perf_k[2] * 327;
+    int32_t m = PF_THROW_IN;
     if (se) {
         AUDIO_FAR(perf_pre_st)(ml, mr, sd, se, sr, n);
         return;
@@ -561,13 +632,22 @@ static __attribute__((noinline)) AUDIO_RAM void perf_mdl(int32_t l, int32_t r, i
  * DEPTH (KNOB 4) how far it shuts (0: silence). After CRUSH */
 static __attribute__((noinline)) AUDIO_RAM void perf_gate(int32_t *bl, int32_t *br, uint32_t n)
 {
-    uint32_t i, p = pf.gp0, h = pf.P >> 1, on = (pf.act >> PF_GATE) & 1u;
+    uint32_t i, p = pf.gp0, h = pf.P >> 1, per = pf.P, on = (pf.act >> PF_GATE) & 1u;
     int32_t lo = perf_k[3] * 327;
+#if HYP_LAYOUT
+    if (!on && ((pf.act >> PF_GT8) & 1u)) {         /* (HYP_LAYOUT) GATE 1/8: the same chop on the 1/8s (both keys
+                                                     * held: the 1/16's, the faster one) */
+        on = 1;
+        per = pf.P << 1;
+        h = pf.P;
+        p = pf.gp8;
+    }
+#endif
     for (i = 0; i < n; i++) {
         pf.gg += clamp((on && p >= h ? lo : 32768) - pf.gg, -SL_SLOPE, SL_SLOPE);
         bl[i] = mulq16(bl[i], (uint32_t)pf.gg << 1);
         br[i] = mulq16(br[i], (uint32_t)pf.gg << 1);
-        if (++p >= pf.P)
+        if (++p >= per)
             p = 0;
     }
 }
@@ -675,7 +755,7 @@ static int perf_harm_on(void) { return (PF_HARM >> perf_pick(perf_act)) & 1u; }
 static __attribute__((noinline)) AUDIO_RAM void perf_block(int32_t *bl, int32_t *br, uint32_t n)
 {
     uint32_t i, a = pf.act0, sh, hold;
-    int32_t c = perf_k[1], lt, ht, ct;
+    int32_t c = PF_CRUSH_IN, lt, ht, ct;
     if (c)
         pf.cc = c;
     ct = c ? 32768 : 0;
@@ -727,7 +807,7 @@ static __attribute__((noinline)) AUDIO_RAM void perf_block(int32_t *bl, int32_t 
         bl[i] = l;
         br[i] = r;
     }
-    if (((pf.act >> PF_GATE) & 1u) || pf.gg != 32768)
+    if ((pf.act & PF_GATES) || pf.gg != 32768)
         perf_gate(bl, br, n);
     pf.busy = pf.act || pf.mode != BM_NONE || pf.w || pf.la || pf.ha || pf.cw || pf.td || pf.mute || perf_k[0] ||
               perf_k[1] || perf_k[2] || pf.gg != 32768 || pf.dd || pf.dfb;

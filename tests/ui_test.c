@@ -2401,6 +2401,20 @@ static uint32_t gates(void)                        /* voices of every track with
     return n;
 }
 static uint32_t white(uint32_t w) { return key_at(0, w); }
+static uint32_t black(uint32_t b);
+/* the FX layer's keys that HYP_LAYOUT moves (firmware/src/seq.c perf_key): track t's MUTE, LPF, and the third white
+ * key's effect. black() comes later in this file; a macro expands where it is used */
+#if HYP_LAYOUT
+#define FX_MUTE(t) white(8u + (t))
+#define FX_LPF white(14)
+#define FX_W2_PF PF_R6
+#define FX_W2_GO GO_RPT16R
+#else
+#define FX_MUTE(t) black(t)
+#define FX_LPF white(4)
+#define FX_W2_PF PF_R32
+#define FX_W2_GO GO_RPT132
+#endif
 
 /* a layer's key LEDs as the old 250 ms blink read them: lit, and the breathing ones (#119) "on" at even quarters,
  * so (a ^ b) over ms 0 and 250 = the ones that can be pressed, (a & b) = lit */
@@ -2520,32 +2534,66 @@ static int test_layer(void)
         memcpy(before, TSEL->step, sizeof before);
         btn_down(B_FX); key_down(white(2)); frame();
         ok = ui.layer == LAYER_FX && !gates() && (kb_layer >> white(2)) & 1u &&
-             (perf_held & PF_BIT(PF_R32)) &&                    /* white key 3 (A3): REPEAT 1/32 */
-             mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + GO_RPT132, 127u);   /* the gesture CC out, no note */
+             (perf_held & PF_BIT(FX_W2_PF)) &&                 /* white key 3 (A3): REPEAT 1/32 ((HYP_LAYOUT) 1/6) */
+             mo_w == mo + 1u && go_cc_at(mo, GO_CC_BASE + FX_W2_GO, 127u);   /* the gesture CC out, no note */
         for (i = 0; i < 40u; i++) events_block(CTL);
         ok &= !memcmp(before, TSEL->step, sizeof before) && ui.cursor == cur;
         bad += check("FX + a key: the map at once; no voice, no recording, no step written (the gesture CC out instead "
                      "of a note)", ok);
         key_up(white(2)); frame();
         bad += check("  the key let go: its effect off, no note-off sent (the gesture CC releases)",
-                     !perf_held && !kb_layer && mo_w == mo + 2u && go_cc_at(mo + 1u, GO_CC_BASE + GO_RPT132, 0u));
+                     !perf_held && !kb_layer && mo_w == mo + 2u && go_cc_at(mo + 1u, GO_CC_BASE + FX_W2_GO, 0u));
         btn_up(B_FX); frame();
         bad += check("  FX let go after a combo: no tap, the map gone", !ui.layer && cur_page()->graph == GR_ROLL);
     }
     song.playing = 0; song.rec = 0;
     /* FX let go first: the effect stays with its key, the map too; a key pressed now is a note */
     ui_power_on();
-    btn_down(B_FX); key_down(white(4)); frame();          /* white key 5 (C4): LPF */
+    btn_down(B_FX); key_down(FX_LPF); frame();            /* white key 5 (C4): LPF ((HYP_LAYOUT) F5) */
     btn_up(B_FX); frame();
     ok = (perf_held & PF_BIT(PF_LPF)) && ui.layer == LAYER_FX;
     key_down(white(0)); frame();
     ok &= gates() > 0 && !((kb_layer >> white(0)) & 1u);
-    key_up(white(0)); key_up(white(4)); frame();
+    key_up(white(0)); key_up(FX_LPF); frame();
     bad += check("FX let go first: the key holds its effect and the map; a new key is a note", ok && !ui.layer && !perf_held);
     /* OCT UP (G4) and OCT DN (A4), the 9th and 10th white keys: held effects, silent; KNOB 4 the shimmer while
      * held, back to 0 with FX; ((Skiff phase 9) B4 GATE .. E5 VINYL) F5 on does nothing */
     ui_power_on();
     usb.config = 1; mo_r = mo_w; mo = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock: as written) */
+#if HYP_LAYOUT
+    /* (HYP_LAYOUT) the HYP-1 map instead: the black keys' GATE 1/16 and GATE 1/8, the white F5 / G5 LPF / HPF, and
+     * every one of them sending its own contract id (GO_OF_PF is identity by position there) */
+    btn_down(B_FX); key_down(black(0)); frame();
+    ok = ui.layer == LAYER_FX && !gates() && mo_w == mo + 1u && perf_held == PF_BIT(PF_GATE) &&
+         go_cc_at(mo, GO_CC_BASE + GO_GATE16, 127u);
+    perf_begin(CTL);
+    turn(EN_K4, -40);                                   /* (no buffer effect: KNOB 4 is DEPTH, left is less) */
+    ok &= perf_k[3] == 40;
+    mo2 = mo_w;
+    key_up(black(0)); key_down(black(1)); frame();      /* GATE 1/16 off, GATE 1/8 on, and KNOB 4's new value */
+    ok &= perf_held == PF_BIT(PF_GT8) && !gates() && mo_w == mo2 + 3u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_GATE16, 0u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_GATE8, 127u) &&
+          go_cc_at(mo2 + 2u, GO_CC_BASE + GO_MACRO4, 50u);
+    mo2 = mo_w;
+    key_up(black(1)); key_down(white(14)); frame();     /* GATE 1/8 off, F5 LPF on */
+    ok &= perf_held == PF_BIT(PF_LPF) && !gates() && mo_w == mo2 + 2u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_LPF, 127u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_GATE8, 0u);   /* (one pass
+                                                     * sends them in the effects' own order, not the keys') */
+    mo2 = mo_w;
+    key_up(white(14)); key_down(white(15)); frame();    /* LPF off, G5 HPF on */
+    ok &= perf_held == PF_BIT(PF_HPF) && !gates() && mo_w == mo2 + 2u &&
+          go_cc_at(mo2, GO_CC_BASE + GO_LPF, 0u) && go_cc_at(mo2 + 1u, GO_CC_BASE + GO_HPF, 127u);
+    mo2 = mo_w;
+    key_up(white(15)); frame();
+    ok &= !perf_held && !gates() && mo_w == mo2 + 1u && go_cc_at(mo2, GO_CC_BASE + GO_HPF, 0u);
+    btn_up(B_FX); frame();
+    
+    ok &= !perf_held && !ui.layer && perf_k[3] > 0 && perf_k[3] <= 40;   /* ((2.0, D 2A) on its way back) */
+    a_bar();
+    bad += check("(HYP_LAYOUT) FX + F#3 / G#3: GATE 1/16 and 1/8 held, silent, no MIDI (the gesture CC out instead); "
+                 "K4 turns; F5 LPF, G5 HPF; FX let go: K4 back to 0 over a bar (the macro CC glides with it)",
+                 ok && !perf_k[3] && go_cc_at(mo_w - 1u, GO_CC_BASE + GO_MACRO4, 0u));
+#else
     btn_down(B_FX); key_down(white(8)); frame();
     ok = ui.layer == LAYER_FX && !gates() && mo_w == mo + 1u && perf_held == PF_BIT(PF_OUP) &&
          go_cc_at(mo, GO_CC_BASE + GO_RPT14, 127u);     /* the gesture CC out: OCT UP engaged (RPT14, no note) */
@@ -2575,6 +2623,7 @@ static int test_layer(void)
     bad += check("FX + G4 / A4: OCT UP / DN held, silent, no MIDI (the gesture CC out instead); K4 turns; B4 GATE, E5 "
                  "VINYL; F5 nothing; FX let go: K4 back to 0 over a bar (the macro CC glides with it)",
                  ok && !perf_k[3] && go_cc_at(mo_w - 1u, GO_CC_BASE + GO_MACRO4, 0u));
+#endif
     /* REVERB > TYPE ((U3, N4) GLO's family, global): ROOM / SPRING on KNOB 1, kept by a project */
     ui_power_on();
     go_page(GR_REVERB);
@@ -2717,6 +2766,33 @@ static int test_layer(void)
     bad += check("UBOOT countdown over the layer: the map closes, effects off; OCT- + OCT+ untouched", ok && !perf_kill && !kb_layer);
     /* the LEDs of the map */
     ui_power_on();
+#if HYP_LAYOUT
+    btn_down(B_FX); key_down(white(1)); frame();
+    {
+        uint32_t a, b2;
+        song.g[G_BPM] = 120;
+        a = leds_at(0); b2 = leds_at(250);
+        k = white(1);
+        ok = ((a >> k) & 1u) && ((b2 >> k) & 1u);                    /* REPEAT 1/4 held: lit */
+        for (i = 0; i < 8u; i++)                                      /* the other effect whites (F3 .. F4): breathe */
+            ok &= i == 1u || ((a ^ b2) >> white(i)) & 1u;
+        for (i = 14; i < 16u; i++)                                    /* F5 LPF, G5 HPF: breathe too */
+            ok &= ((a ^ b2) >> white(i)) & 1u;
+        ok &= ((a & b2) >> white(8)) & 1u;                            /* the MUTE whites: T1 sounding, lit */
+        for (i = 0; i < 5u; i++)                                      /* GATE 1/16 .. FILL: breathe */
+            ok &= ((a ^ b2) >> key_at(1, i)) & 1u;
+        for (i = HYP_SOLO0; i < HYP_SOLO0 + NTRK; i++)                /* the SOLO blacks, none held: breathe */
+            ok &= ((a ^ b2) >> key_at(1, i)) & 1u;
+        song.g[G_BPM] = 72;
+        a = leds_at(0); b2 = leds_at(250);
+        ok &= ((a ^ b2) >> white(0)) & 1u;                            /* every REPEAT rate still there (it falls back) */
+        ok &= !((a | b2) >> white(6) & 1u);                           /* REVERSE: too long at 72, dark */
+        song.g[G_BPM] = 120;
+    }
+    key_up(white(1)); btn_up(B_FX); frame();
+    bad += check("(HYP_LAYOUT) map LEDs: the REPEAT held lit, the other effects and the SOLO blacks breathe, the MUTE "
+                 "whites GLO's, REVERSE dark when it is too long (a REPEAT never is)", ok);
+#else
     btn_down(B_FX); key_down(white(1)); frame();
     {
         uint32_t a, b2;
@@ -2738,6 +2814,7 @@ static int test_layer(void)
     }
     key_up(white(1)); btn_up(B_FX); frame();
     bad += check("map LEDs: held lit, the 14 effects breathe, the black keys GLO's, F5 G5 and a too-long REPEAT dark", ok);
+#endif
     usb.config = 0;
     return bad;
 }
@@ -4061,10 +4138,14 @@ static int test_bughunt_ui(void)
         }
         ui_power_on();
         btn_down(B_FX); frames(500);
-        ok &= ui.layer == LAYER_FX && oct_leds() == 0u;
+        ok &= ui.layer == LAYER_FX &&
+              (HYP_LAYOUT ? layer_set_open() && oct_leds_seen(0) == 1u   /* ((HYP_LAYOUT) FX is a SET layer too: its
+                                                       * locks outlast it, so OCT- is ALL OFF, not the octave) */
+                          : oct_leds() == 0u);
         btn_up(B_FX); frame();
     }
-    bad += check("SET layers: the OCT- LED lit (UNDO), OCT+ dark; after: the octave; FX: the octave", ok);
+    bad += check("SET layers: the OCT- LED lit (UNDO), OCT+ dark; after: the octave; FX: the octave ((HYP_LAYOUT) "
+                 "UNDO there too)", ok);
     /* 9: (U2) EDIT tapped on USER is the EDIT pages as anywhere (NAME is KNOB 3's), with the hint */
     ui_power_on();
     layer_seen = 0;
@@ -6346,12 +6427,21 @@ static int test_layer_lock(void)
     ui_power_on();
     go_title("ENV"); frame();
     shift_lock(B_FX); frames(100);
-    key_down(white(4)); frame();                        /* C4: LPF latched ((U2) a locked FX layer latches) */
+#if HYP_LAYOUT
+    btn_down(B_SAVE); frames(64);                        /* ((HYP_LAYOUT) SAVE held in the layer is the lock) */
+#endif
+    key_down(FX_LPF); frame();                          /* C4: LPF latched ((U2) a locked FX layer latches) */
     ok = (perf_latched & PF_BIT(PF_LPF)) && !gates();
-    key_up(white(4)); frame();
+    key_up(FX_LPF); frame();
     ok &= (perf_latched & PF_BIT(PF_LPF)) != 0u;
     turn(EN_K2, 20);
     ok &= perf_k[1] == 20;
+#if HYP_LAYOUT
+    btn_up(B_SAVE); frames(64);                          /* ((HYP_LAYOUT) SAVE let go: the lock stays on) */
+    ok &= (perf_latched & PF_BIT(PF_LPF)) != 0u;
+    key_down(FX_LPF); frame(); key_up(FX_LPF); frame();   /* .. its own tap turns it off */
+    ok &= !perf_latched;
+#endif
     press(B_FX); frames(16);
     ok &= !ui.lock && perf_k[1] > 0 && !perf_latched;  /* (closed: the latched effects off, (2.0, D 2A) the macros on */
     a_bar();                                            /* their way back over RETURN: a bar) */
@@ -6687,18 +6777,68 @@ static int test_rec_layer(void)
  * turns its effect on, again off; the macros stay while it is locked; FX + OCT- all off; its tap (closed) turns them off,
  * so do the menu, a dialog, NAME; FX's LED shows them. FX held: as before (an effect while its key is held). MENU >
  * FX LATCH is gone */
+#if HYP_LAYOUT
+/* (HYP_LAYOUT) the whole FX map against the spec's table (ai-projects 2026-12-29, CC contract): what each of the 27
+ * keys does, and that every effect key sends the contract id of its own position (identity, CC 20 + id) */
+static int test_hyp_map(void)
+{
+    /* white place -> effect, then black place; PF_N: not an effect (the main loop's, or nothing) */
+    static const uint8_t W[16] = {PF_R2, PF_R4, PF_R6, PF_R8, PF_R16, PF_R32, PF_REV, PF_TAPE,
+        PF_M1, PF_M1 + 1u, PF_M1 + 2u, PF_M1 + 3u, PF_M1 + 4u, PF_M1 + 5u, PF_LPF, PF_HPF};
+    static const uint8_t B[11] = {PF_GATE, PF_GT8, PF_ETHR, PF_CRU, PF_N, PF_N, PF_N, PF_N, PF_N, PF_N, PF_N};
+    /* the contract id of each effect key's position (GO_N: a key that is not an effect) */
+    static const uint8_t WGO[16] = {GO_RPT12, GO_RPT14, GO_RPT16R, GO_RPT18, GO_RPT116, GO_RPT132, GO_REVERSE,
+        GO_TAPESTOP, GO_N, GO_N, GO_N, GO_N, GO_N, GO_N, GO_LPF, GO_HPF};
+    static const uint8_t BGO[11] = {GO_GATE16, GO_GATE8, GO_ECHOTHROW, GO_CRUSH, GO_N, GO_N, GO_N, GO_N, GO_N,
+        GO_N, GO_N};
+    int bad = 0, ok = 1;
+    uint32_t k, w = 0, b = 0, seen = 0;
+    for (k = 0; k < 27u; k++) {
+        uint32_t p = key_place(k), e = perf_key(k);
+        if (key_black(k)) {
+            ok &= p == b++ && p < 11u && e == B[p] && KEY_BLACK(p) == k;
+            ok &= e >= PF_M1 || GO_OF_PF[e] == BGO[p];
+            ok &= (p >= HYP_SOLO0 && p < HYP_SOLO0 + NTRK) == (solo_trk(k) < NTRK);
+        } else {
+            ok &= p == w++ && p < 16u && e == W[p] && KEY_WHITE(p) == k;
+            ok &= e >= PF_M1 || GO_OF_PF[e] == WGO[p];
+            ok &= (e >= PF_M1 && e < PF_N) == (mute_key(LAYER_FX, e % PF_M1) == k);
+        }
+        if (e < PF_M1 && GO_OF_PF[e] < GO_N) {          /* no contract id sent by two keys */
+            ok &= !((seen >> GO_OF_PF[e]) & 1u);
+            seen |= 1u << GO_OF_PF[e];
+        }
+    }
+    ok &= w == 16u && b == 11u;
+    bad += check("(HYP_LAYOUT) the 27 FX keys are the HYP-1 map: 6 REPEAT rates, REVERSE, TAPE STOP, 6 MUTEs, LPF, "
+                 "HPF on the whites; GATE 1/16 and 1/8, ECHO THROW, CRUSH, FILL and 6 SOLOs on the blacks", ok);
+    ok = 1;
+    for (k = 0; k < 27u; k++) {                         /* the effect keys' ids are the contract's, in its order */
+        uint32_t e = perf_key(k);
+        if (e < PF_M1 && GO_OF_PF[e] < GO_N)
+            ok &= GO_CC_BASE + GO_OF_PF[e] == (key_black(k) ? 36u + key_place(k) : key_place(k) < 8u ?
+                  20u + key_place(k) : 34u + key_place(k) - 14u);
+    }
+    bad += check("(HYP_LAYOUT) every effect key sends the contract CC of its own position (20-27, 34-35, 36-39)", ok);
+    return bad;
+}
+#endif
+
 static int test_fx_latch(void)
 {
     int bad = 0, ok;
-    uint32_t i, lpf = white(4), m1 = black(0);
+    uint32_t i, lpf = FX_LPF, m1 = FX_MUTE(0);
     ui_power_on();
     btn_down(B_FX); frame();
     turn(EN_K4, 5);  ok = perf_k[3] == 0;                         /* DEPTH 100 %: right stays at 100 */
     turn(EN_K4, -30); ok &= perf_k[3] == 30;                      /* left: 70 % */
     turn(EN_K4, 10); ok &= perf_k[3] == 20;                       /* right: 80 % */
+#if !HYP_LAYOUT                                                   /* ((HYP_LAYOUT) its map has no OCT UP key) */
     key_down(white(8)); frame(); perf_begin(CTL);                 /* OCT UP: KNOB 4 is SHIMR, right is more */
     turn(EN_K4, 10); ok &= perf_k[3] == 30;
-    key_up(white(8)); frame(); btn_up(B_FX); frame();
+    key_up(white(8)); frame();
+#endif
+    btn_up(B_FX); frame();
     a_bar();                                                      /* ((2.0, D 2A) FX let go: back over a bar) */
     bad += check("#40 FX + KNOB 4: DEPTH rises to the right, falls to the left; SHIMR (OCT UP) rises to the right",
                  ok && !perf_k[3]);
@@ -6708,6 +6848,50 @@ static int test_fx_latch(void)
     for (i = 0; i < MI_COUNT; i++)
         ok &= !str_eq(MI_NAME[i], "FX LATCH");
     bad += check("(U2) FX held: a key's effect ends when it is let go; no MENU > FX LATCH", ok);
+#if HYP_LAYOUT
+    /* (HYP_LAYOUT) HYP-1's lock instead of SHIFT + FX's: SAVE held while the layer is open. Several keys latch in
+     * one hold, they stay when SAVE and the layer go, a tap of a latched one turns it off, OCT- turns all off */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    btn_down(B_FX); frames(400);
+    btn_down(B_SAVE); frames(64);
+    ok = perf_latch_on && ui.layer == LAYER_FX && str_eq(layer_head(), "[FX] LOCK");
+    {
+        uint32_t mo0 = mo_w;
+        key_down(lpf); frame(); key_up(lpf); frame();             /* F5: LPF latched */
+        key_down(white(15)); frame(); key_up(white(15)); frame(); /* G5: HPF latched, in the same hold */
+        ok &= perf_latched == (PF_BIT(PF_LPF) | PF_BIT(PF_HPF)) && !perf_held &&
+              mo_w == mo0 + 2u && go_cc_at(mo0, GO_CC_BASE + GO_LPF, 127u) &&
+              go_cc_at(mo0 + 1u, GO_CC_BASE + GO_HPF, 127u);
+        turn(EN_K2, 30);
+        btn_up(B_SAVE); frames(64);                                /* SAVE let go: both stay, SAVE did nothing else */
+        ok &= !perf_latch_on && perf_latched == (PF_BIT(PF_LPF) | PF_BIT(PF_HPF)) &&
+              cur_page()->fam != FAM_SAVE && !ui.menu;                /* (SAVE's own page and undo stay swallowed) */
+        ok &= perf_begin(CTL) && (perf_act & PF_BIT(PF_LPF)) && (perf_act & PF_BIT(PF_HPF));
+        mo0 = mo_w;
+        key_down(lpf); frame(); key_up(lpf); frame();             /* a latched key tapped alone: it unlatches */
+        ok &= perf_latched == PF_BIT(PF_HPF) && !perf_held &&
+              mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_LPF, 0u);
+        btn_up(B_FX); frames(64);                                  /* the layer closed: the lock outlasts it */
+        ok &= !ui.layer && perf_latched == PF_BIT(PF_HPF);
+        ok &= perf_begin(CTL) && (perf_act & PF_BIT(PF_HPF));
+    }
+    bad += check("(HYP_LAYOUT) SAVE held in the FX layer locks what is tapped: two keys in one hold, both on after "
+                 "SAVE and the layer go (SAVE itself does nothing else); a latched key tapped alone turns off", ok);
+    btn_down(B_FX); frames(400);                                  /* the layer open again */
+    key_down(m1); frame(); key_up(m1); frame();                   /* ((2.0, D 1A) the MUTE key's tap: T1's MUTE, */
+    ok = perf_latched == PF_BIT(PF_HPF) && trk[0].p[P_MUTE] == 1; /* not a cut latched) */
+    turn(EN_K1, -40);
+    btn_down(B_OCTDN); frame(); btn_up(B_OCTDN); frame();
+    ok &= !perf_latched && !perf_k[0] && !perf_k[1] && song.octave == 0 && msg_is("FX ALL OFF") &&
+          trk[0].p[P_MUTE] == 1;
+    btn_up(B_FX); frame();
+    a_bar();
+    trk[0].p[P_MUTE] = 0;
+    bad += check("(HYP_LAYOUT) the MUTE key's tap: T1's MUTE (no cut latched); FX + OCT-: every lock and macro off "
+                 "(no octave), the MUTE stays", ok);
+    usb.config = 0;
+#else
     ui_power_on();
     shift_lock(B_FX);
     key_down(lpf); frame(); key_up(lpf); frame();
@@ -6753,6 +6937,7 @@ static int test_fx_latch(void)
     ok &= !ui.lock && !ui.layer && !perf_latched && !perf_held;
     bad += check("#57 a key held as FX locks (FX held, then HOME): let go, it stays on, latched; its next press turns "
                  "it off, so does closing the layer", ok);
+#endif
     ui_power_on();                                                /* ((2.0.3, #69) FX let go, C4 still held: */
     btn_down(B_FX); frame(); key_down(lpf); frame();              /* CRUSH stays while it is, its effect playing) */
     turn(EN_K2, 30);
@@ -8037,12 +8222,12 @@ static int test_mutes_1a(void)
     ok &= !trk_cut(0) && !trk[0].p[P_MUTE];
     bad += check("  GLO: a black key held past HOLD cuts T1 while held, its MUTE as it was", ok);
     btn_down(B_FX); frame();                            /* (the button a frame first: its keys the layer's) */
-    key_down(black(1)); frame(); key_up(black(1)); frame();
+    key_down(FX_MUTE(1)); frame(); key_up(FX_MUTE(1)); frame();
     ok = trk[1].p[P_MUTE] == 1 && !perf_held;
-    key_down(black(1));
+    key_down(FX_MUTE(1));
     frames(600);
     ok &= ((perf_held >> (PF_M1 + 1u)) & 1u) && trk[1].p[P_MUTE] == 1;
-    key_up(black(1)); btn_up(B_FX); frame();
+    key_up(FX_MUTE(1)); btn_up(B_FX); frame();
     ok &= !perf_held && trk[1].p[P_MUTE] == 1;
     bad += check("  FX: a tap toggles T2's MUTE (latched), a hold cuts while held and leaves it", ok);
     btn_down(B_ARP); frame();
@@ -10303,6 +10488,9 @@ int main(void)
     bad += test_layer();
     bad += test_layer_knob_leak();
     bad += test_layer_knob_race();
+#if HYP_LAYOUT
+    bad += test_hyp_map();
+#endif
     bad += test_fx_latch();
     bad += test_layer_lock();
     bad += test_rec_layer();
