@@ -4,6 +4,8 @@
  * are its shortcuts and its map shows over the page. One table (LAYERS) drives the gesture, the keys, the knobs,
  * the LEDs and the overlay:
  *   FX   HOLD  the performance effects (perform.c) and the track mutes while held; KNOB 1..4 its macros
+ *              (HYP_LAYOUT, the fork's build flag: the HYP-1 arrangement instead, perform.c; the whites' effects and
+ *              track MUTEs, the blacks' gates, ECHO THROW, CRUSH, FILL and SOLOs, and SAVE held is its lock)
  *   GLO  SET   black keys F#3 G#3 A#3 C#4 D#4 F#4: T1..T6 MUTE (latched; lit = sounding); F3..D4 SOLO
  *              T1..T6 while held (HOLD cells, a corner triangle), E4 UNMUTE ALL, F4 FILL, G4 TAP tempo; KNOB 1..4
  *              the LEVEL of the four tracks shown (ui.c trk_top);
@@ -1140,10 +1142,24 @@ static void l6_mute(uint32_t k, uint32_t st, uint32_t icon)   /* (Skiff U2, R10)
 #define LH_BX(c) (4 + 21 * (int32_t)(c))
 #define LH_BW 19
 static const uint8_t HYP_WICON[16] = {ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT, ICON_X_REPEAT,
-    ICON_X_REPEAT, ICON_X_REVERSE, ICON_X_TSTOP, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE, ICON_MUTE,
-    ICON_CUTOFF, ICON_X_HPF};
-static const char *const HYP_WNAME[16] = {"2", "4", "6", "8", "16", "32", 0, 0, "1", "2", "3", "4", "5", "6", 0, 0};
-static const char *const HYP_BNAME[11] = {"16", "8", "TH", "CR", "FL", "1", "2", "3", "4", "5", "6"};
+    ICON_X_REPEAT, ICON_X_REVERSE, ICON_X_TSTOP, 0, 0, 0, 0, 0, 0, ICON_CUTOFF, ICON_X_HPF};
+static const char *const HYP_WNAME[16] = {"2", "4", "6", "8", "16", "32", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const char *const HYP_BNAME[11] = {"G16", "G8", "THR", "CRU", "FIL", "S1", "S2", "S3", "S4", "S5", "S6"};
+/* a MUTE cell of the second row: its key, the track's number, the speaker. Not lcell's 24 px icon: the speaker has
+ * no 24 px cell (icons.c icon_cell falls back to 12), so it is drawn at 12 and placed by its ink, as l6_mute does */
+static void lhmute(uint32_t c, uint32_t t, uint32_t st)
+{
+    int32_t x = LH_X(c), y = 50;
+    uint16_t ink, fill = lc_fill(st, &ink), idle = fill == T_RAISE;
+    char n[2] = {W_NOTE[HYP_MUTE0 + t], 0}, d[2] = {(char)('1' + t), 0};
+    fill = lc_box(x, y, LH_W, LC_H, fill);
+    cv_text_on(x + 3, y + 3, &AF_S, n, idle ? T_MID : ink, fill);
+    cv_text_r(x + LH_W - 3, y + 3, &AF_S, d, idle ? T_TRK(t) : ink, fill);
+    icon_lint_ink = 1;
+    GFX_HOOK_ALIGN(x, 0, x + LH_W, 0, AL_H, "HYP mute cell speaker centred across");
+    cv_icon_in(x, y + LC_H - 22, LH_W, 0, 12, ICON_MUTE, ink, fill);
+    icon_lint_ink = 0;
+}
 static void lhblack(uint32_t c, const char *word, uint32_t st)
 {
     int32_t x = LH_BX(c);
@@ -1162,8 +1178,11 @@ static void layer_fx(void)
         if (c % 8u == 0u)
             GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H | AL_CELLS | AL_N(8u), "FX cells' row centred");
         e = HYP_W[c];
-        st = e >= PF_M1 ? (trk[e - PF_M1].p[P_MUTE] || trk_cut(e - PF_M1) ? LS_MUTE : LS_OFF)
-           : !((ok >> e) & 1u) ? LS_DIM : !((held >> e) & 1u) ? LS_OFF : (act >> e) & 1u ? LS_HELD : LS_WAIT;
+        if (e >= PF_M1) {                               /* the tracks' MUTEs, as GLO's: muted (or cut) a KEY tile */
+            lhmute(c % 8u, e - PF_M1, trk[e - PF_M1].p[P_MUTE] || trk_cut(e - PF_M1) ? LS_MUTE : LS_OFF);
+            continue;
+        }
+        st = !((ok >> e) & 1u) ? LS_DIM : !((held >> e) & 1u) ? LS_OFF : (act >> e) & 1u ? LS_HELD : LS_WAIT;
         n[0] = W_NOTE[c];
         lcell(LH_X(c % 8u), c < 8u ? 4 : 50, LC_H, n, HYP_WICON[c], HYP_WNAME[c], st);
     }

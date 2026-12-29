@@ -112,6 +112,10 @@
 # NOISE (tests/noise_test.c): the engine (src/eng_noise.c): COLR's slope (white, pink, brown), the filter and the
 #                   register clock following the key, META periodic at the key, no DC, no clipping at the
 #                   corners, a note from silence the same twice, the cost per voice; demos in build/noise_demo/.
+# HYP_LAYOUT (the fork's build flag, core.h): the FX layer's keys as the HYP-1 firmware arranges them. ui_test and
+#                   perform_test run again with HYP_LAYOUT=1 (the 27-key map, the contract CCs by position, SAVE's
+#                   lock, the six REPEAT rates and their fallback), and the UI renders once more into build/ui_hyp.
+#                   Default builds have Skiff's own map; every assertion that differs is gated on the flag.
 # DIGITAL -> FM6 (tests/fm4_test.c, built with FELUCCA_FM4=1): the retired four-operator engine against its conversion
 #                   (src/fm4_convert.c): routes and carriers per algorithm, the presets' PTCH, and the sound (pitch,
 #                   centroid, RMS envelope) of its presets and algorithms; demos in build/fm4_demo/. tests/digital_test.c
@@ -349,6 +353,13 @@ if [ -f build/gen/felucca_tables.h ]; then
     mkdir -p build/ui_fm4/ppm build/ui_fm4_slot
     run "UI renders with FELUCCA_FM4=1: DIGITAL's screens (EDIT, OP ENV, the 8 algorithm charts), lint, GREY gray, MONO neutral" \
         "$OUT/ui_render_fm4" build/ui_fm4 build/ui_fm4_slot
+    $CC -w -DHYP_LAYOUT=1 -Ibuild/gen -Ifirmware/src -o "$OUT/ui_test_hyp" tests/ui_test.c -lm
+    run "UI built with HYP_LAYOUT=1 (the fork's FX map): the 27 keys, the contract CCs by position, SAVE's lock" \
+        "$OUT/ui_test_hyp"
+    $CC -O1 -w -DHYP_LAYOUT=1 "-DFELUCCA_VERSION=\"$FV\"" -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/ui_render_hyp" tests/ui_render.c -lm
+    mkdir -p build/ui_hyp/ppm build/ui_hyp_slot
+    run "UI renders with HYP_LAYOUT=1: the FX map's three rows, lint, GREY gray, MONO neutral" \
+        "$OUT/ui_render_hyp" build/ui_hyp build/ui_hyp_slot
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/audio_test" tests/audio_test.c -lm
     run "audio: overload protection, bounded fades and DMA diagnostics" "$OUT/audio_test"
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/tail_test" tests/tail_test.c -lm
@@ -403,6 +414,9 @@ if [ -f build/gen/felucca_tables.h ]; then
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/perform_test" tests/perform_test.c -lm
     mkdir -p build/perform_demo build/fx_demo
     run "FX layer effects: on the 1/16, stereo, too-long REPEAT, SLICER, silent keys, idle bit-identical, clicks, OCT UP / DN, cost, demos" "$OUT/perform_test" build/perform_demo build/fx_demo
+    $CC -O2 -w -DHYP_LAYOUT=1 -Ibuild/gen -Ifirmware/src -o "$OUT/perform_test_hyp" tests/perform_test.c -lm
+    run "FX layer effects with HYP_LAYOUT=1: the six REPEAT rates and their fallback, GATE 1/8, the keys' map" \
+        "$OUT/perform_test_hyp" build/perform_demo build/fx_demo
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/duck_test" tests/duck_test.c -lm
     run "ducking (Skiff): under the source's hits (a kit's KICK only), DEPTH, RELEASE, no click, OFF bit-identical" "$OUT/duck_test"
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/drive_test" tests/drive_test.c -lm

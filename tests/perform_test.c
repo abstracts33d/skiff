@@ -758,6 +758,69 @@ static int test_p9(void)
         ok &= same(4u * P16 + 130u, 6u * P16);        /* (let go on a 1/16's opening edge: it opens on) */
         bad += check("GATE: the first half of every 1/16 bit for bit, the second shut; let go: the input", ok);
     }
+#if HYP_LAYOUT
+    {   /* (HYP_LAYOUT) GATE 1/8: the same chop an octave slower, open the first 1/16 of every 1/8, shut the second */
+        ev_t ev[] = {{0, PF_GT8 + 1}, {4u * P16 + 32u, -(PF_GT8 + 1)}};
+        test_signal(220, 16000, 330, 12000);
+        run(120, 1, ev, 2, 6u * P16);
+        ok = 1;
+        for (k = 0; k < 2u; k++) {
+            uint32_t a = 2u * k * P16, h = a + P16;
+            ok &= same(a + (k ? 130u : 0u), h);
+            for (t = h + 130u; t < a + 2u * P16; t++)
+                ok &= out_l[t] == 0 && out_r[t] == 0;
+        }
+        bad += check("(HYP_LAYOUT) GATE 1/8: the first half of every 1/8 bit for bit, the second shut", ok);
+    }
+    {   /* (HYP_LAYOUT) the ECHO THROW key: the dry mix into the sends, whole, while held; let go, KNOB 3's share
+         * again (the key never touches the macro, so there is nothing to put back) */
+        static int32_t ml[CTL], mr[CTL], sd[CTL], sr[CTL], bl[CTL], br[CTL];
+        uint32_t f;
+        perf_reset();
+        for (t = 0; t < CTL; t++)
+            ml[t] = mr[t] = 10000;
+        perf_k[2] = 20;                               /* KNOB 3 at 20 %: where it goes back to */
+        perf_press(PF_ETHR, 1);
+        for (f = 0; f < FS / 2u; f += CTL) {
+            memset(sd, 0, sizeof sd);
+            memset(sr, 0, sizeof sr);
+            perf_begin(CTL);
+            perf_pre(ml, mr, sd, 0, sr, CTL);
+            perf_block(bl, br, CTL);
+        }
+        ok = sd[CTL - 1u] > 9900 && sd[CTL - 1u] <= 10000 && sr[CTL - 1u] == sd[CTL - 1u] && perf_k[2] == 20;
+        perf_press(PF_ETHR, 0);
+        for (f = 0; f < FS / 2u; f += CTL) {
+            memset(sd, 0, sizeof sd);
+            memset(sr, 0, sizeof sr);
+            perf_begin(CTL);
+            perf_pre(ml, mr, sd, 0, sr, CTL);
+            perf_block(bl, br, CTL);
+        }
+        ok &= sd[CTL - 1u] > 1900 && sd[CTL - 1u] < 2100 && perf_k[2] == 20;   /* (KNOB 3's 20 % of the mix) */
+        bad += check("(HYP_LAYOUT) ECHO THROW: the dry mix into the sends, whole, while held; let go: KNOB 3's share, "
+                     "the macro never moved", ok);
+    }
+    {   /* (HYP_LAYOUT) the CRUSH key: a fixed depth while held, the live signal back when it is let go */
+        ev_t ev[] = {{0, PF_CRU + 1}, {2u * P16, -(PF_CRU + 1)}};
+        test_signal(220, 16000, 330, 12000);
+        run(120, 1, ev, 2, 4u * P16);
+        ok = !same(260u, 2u * P16) && same(2u * P16 + 260u, 4u * P16) && perf_k[1] == 0;
+        bad += check("(HYP_LAYOUT) CRUSH key: a fixed depth while held, the live signal back after it, KNOB 2 at rest",
+                     ok);
+    }
+    {   /* (HYP_LAYOUT) the three new rates: 1/2 is two beats, 1/4 one, 1/6 two thirds, each falling back to the
+         * next shorter one where the loop cannot hold it */
+        song.g[G_BPM] = 200;                          /* (a beat of 13230 samples: 1/4 and 1/6 fit, 1/2 does not) */
+        ok = perf_len(PF_R4) == beat_samples() && perf_len(PF_R6) == beat_samples() * 2u / 3u &&
+             perf_len(PF_R2) == beat_samples() && perf_len(PF_R32) == beat_samples() / 8u;
+        song.g[G_BPM] = 100;                          /* (a beat of 26460: 1/6 is too long, 1/8 is not) */
+        ok &= perf_len(PF_R6) == beat_samples() / 2u && perf_len(PF_R8) == beat_samples() / 2u;   /* (1/6 falls to 1/8) */
+        song.g[G_BPM] = 120;
+        bad += check("(HYP_LAYOUT) REPEAT 1/2 1/4 1/6: two beats, one, two thirds; too long for the loop, the next "
+                     "shorter rate", ok);
+    }
+#endif
     {   /* DUB, the stages alone on a steady mix */
         static int32_t ml[CTL], mr[CTL], sd[CTL], sr[CTL], bl[CTL], br[CTL];
         int32_t fb = 0, mix = 0;
