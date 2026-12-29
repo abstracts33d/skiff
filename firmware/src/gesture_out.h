@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 #include <stdint.h>
 
@@ -18,6 +19,10 @@ enum {
 };
 #define GO_CC_BASE 20u
 
+/* Main loop only (as midi_learn.c cc_knob): GO_EMIT guards mo_put with fm1_irq_off()/fm1_irq_on(), and the HAL has no
+ * real nesting-safe variant (fm1_irq.h, fm1_flash.h irq_save/irq_restore: both plain cli/sti, no saved state) - a
+ * caller that already has IRQs off (an ISR) would get them switched back on early. A hook on an ISR path (perform.c
+ * perf_held) must defer into the main loop before calling these, not call them directly */
 void go_switch(uint32_t id, uint32_t on);     /* 127 / 0, deduped per id */
 void go_value(uint32_t id, uint32_t v);       /* continuous 0..127, deduped per id */
 uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from settings) */

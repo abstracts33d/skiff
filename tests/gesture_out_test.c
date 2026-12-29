@@ -48,6 +48,15 @@ int main(void)
     go_value(GO_SCENE, 7);  assert(cap_cc[cap_n - 1] == 55 && cap_v[cap_n - 1] == 7);
     go_switch(GO_LANE4, 1); assert(cap_cc[cap_n - 1] == 59);
 
+    /* out-of-range id: ignored, nothing emitted */
+    {
+        uint32_t before = cap_n;
+        go_switch(GO_N, 1);
+        assert(cap_n == before);
+        go_value(GO_N, 1);
+        assert(cap_n == before);
+    }
+
     puts("gesture_out_test OK");
     return 0;
 }
