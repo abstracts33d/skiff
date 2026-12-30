@@ -26,3 +26,13 @@ enum {
 void go_switch(uint32_t id, uint32_t on);     /* 127 / 0, deduped per id */
 void go_value(uint32_t id, uint32_t v);       /* continuous 0..127, deduped per id */
 uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from settings) */
+
+void go_resync(void);                          /* main-loop context only: zero go_state, so the next poll's
+                                                 * go_switch/go_value calls see nothing as already sent and resend
+                                                 * everything (the full-state dump a fresh host needs) */
+extern volatile uint8_t go_resync_req;          /* usb.c's own (the ISR context that can set it, on the usb.config
+                                                 * rising edge; a build without gesture_out.c, e.g. hostsim's DSP-only
+                                                 * render, still links): the main loop's poll (ui_layer.c layer_keys,
+                                                 * the one pass every gesture id goes through) checks this at the
+                                                 * top, clears it and calls go_resync - an ISR must not zero go_state
+                                                 * itself (main-loop-owned, GO_SECTION) */

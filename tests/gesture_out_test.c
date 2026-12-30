@@ -2,14 +2,23 @@
 /* gesture_out.c: the CC contract (GO_CC_BASE + id), dedup per id (a switch's 127/0, a value's 0..127 incl. 127 itself),
  * channel 0 = nothing out. The GO_TEST seam: GO_EMIT/GO_CH redefined before the include, so this is the real state
  * machine, not a mock of it. GO_EMIT takes the channel go_switch/go_value already read (one GO_CH() per call, not
- * one for the guard and another for the emit): test_emit captures it too, so a channel change mid-test is visible */
+ * one for the guard and another for the emit): test_emit captures it too, so a channel change mid-test is visible.
+ * test_emit returns 1 (queued) or 0 (test_emit_fail: as mo_put returns with the ring full); go_switch/go_value
+ * commit go_state only on 1, so a 0 must leave the id able to re-emit next call */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 
 #define GO_TEST 1
 static uint32_t cap_cc[64], cap_v[64], cap_ch[64], cap_n;
-static void test_emit(uint32_t ch, uint32_t cc, uint32_t v) { cap_ch[cap_n] = ch; cap_cc[cap_n] = cc; cap_v[cap_n] = v; cap_n++; }
+static int test_emit_fail;
+static int test_emit(uint32_t ch, uint32_t cc, uint32_t v)
+{
+    if (test_emit_fail)
+        return 0;
+    cap_ch[cap_n] = ch; cap_cc[cap_n] = cc; cap_v[cap_n] = v; cap_n++;
+    return 1;
+}
 static uint32_t test_ch = 14;
 #define GO_EMIT(ch, cc, v) test_emit((ch), (cc), (v))
 #define GO_CH() test_ch
@@ -61,6 +70,20 @@ int main(void)
         assert(cap_n == before);
         go_value(GO_N, 1);
         assert(cap_n == before);
+    }
+
+    /* a failing emit (the ring full: mo_put returns 0) leaves go_state uncommitted, so the next call re-emits the
+     * same value instead of staying deduped against it */
+    {
+        uint32_t before = cap_n;
+        test_emit_fail = 1;
+        go_switch(GO_GATE16, 1);
+        assert(cap_n == before);                /* dropped: nothing captured */
+        test_emit_fail = 0;
+        go_switch(GO_GATE16, 1);                 /* retried: not deduped against the drop */
+        assert(cap_n == before + 1 && cap_cc[cap_n - 1] == GO_CC_BASE + GO_GATE16 && cap_v[cap_n - 1] == 127);
+        go_switch(GO_GATE16, 1);                 /* now committed: the repeat dedups as usual */
+        assert(cap_n == before + 1);
     }
 
     puts("gesture_out_test OK");

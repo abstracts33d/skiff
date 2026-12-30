@@ -23,6 +23,12 @@
  * at 44.1 kHz; at 48 kHz uac_tap resamples (polyphase FIR 160 / 147, uac_fir.h) into the ring. 44.1 kHz,
  * the rate until a host asks for another, sends the samples as before, bit for bit. */
 #include "../hal/fm1_usb.h"   /* registers; relative, so the loader and the host tests find it too */
+#ifndef FELUCCA_LOADER
+#include "gesture_out.h"      /* go_resync_req: a fresh host gets the gesture CC contract's full dump too (the
+                                * loader build never compiles gesture_out.c) */
+volatile uint8_t go_resync_req;   /* set on the usb.config rising edge, below; defined here (not gesture_out.c) so a
+                                    * build without it (hostsim's DSP-only render) still links */
+#endif
 #ifndef FELUCCA_CDC
 #define FELUCCA_CDC 0
 #endif
@@ -753,6 +759,8 @@ static void ep0_service(void)
         usb.config = s[2];
 #ifndef FELUCCA_LOADER
         mo_r = mo_w;                                    /* ((2.2) MIDI OUT: nothing stale for a new host) */
+        if (usb.config == 1u)
+            go_resync_req = 1;                          /* the gesture CC contract gets a full dump too (gesture_out.c) */
 #endif
         if (usb.config == 1u)
             ep1_config();

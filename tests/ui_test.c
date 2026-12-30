@@ -8433,6 +8433,36 @@ static int test_gesture_channel(void)
     return bad;
 }
 
+/* usb.c's SET_CONFIGURATION (the host just connected): mo_put's !usb.config path reports success without queuing
+ * (usb.c, B1), so a gesture that changed while no host was there commits go_state with nothing actually sent; the
+ * reconnecting host would never learn T2 is muted until the key is touched again. go_resync_req (set at the
+ * usb.config rising edge; simulated here, no SIE in this harness) must zero go_state first, so the next poll resends
+ * everything, the stale mute included */
+static int test_gesture_resync(void)
+{
+    int bad = 0, ok;
+    uint32_t mo, i, found_mute;
+    ui_power_on();
+    menu_put(MI_GESTURE, 5);
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    frame();                                            /* settle: the power-on state dumped once, out of the way */
+    usb.config = 0;                                     /* the host goes away (unplugged, asleep, a DAW restart) */
+    trk[1].p[P_MUTE] = 1;                                /* T2 MUTE engages while nobody is listening */
+    frame();                                            /* go_switch commits go_state though mo_put dropped it: the
+                                                          * bug this fixes */
+    mo = mo_w;
+    usb.config = 1; mo_r = mo_w; go_resync_req = 1;     /* the host reconnects (usb.c's rising edge) */
+    frame();                                            /* the next poll: go_resync zeroes go_state first (ui_layer.c
+                                                          * layer_keys), so every id resends */
+    found_mute = 0;
+    for (i = mo; i < mo_w; i++)
+        found_mute |= (uint32_t)go_cc_at(i, GO_CC_BASE + GO_MUTE2, 127u);
+    ok = mo_w > mo + 1u && found_mute;                  /* more than the one changed id, T2's MUTE (127) among them */
+    bad += check("MENU > MIDI > GESTURE OUT: a host reconnecting (usb.config's rising edge) gets the full gesture "
+                 "state again, a mute set while disconnected included", ok);
+    return bad;
+}
+
 /* (2.5) MENU > CONTROL > KEEP SENDS (after RETURN; OFF the default; bit 5 of the settings' MIDI byte): ON, a sound load
  * keeps the track's CHORUS DELAY REVERB sends as it keeps LEVEL (params.c param_kept, the one rule of every load);
  * OFF, a sound brings its own */
@@ -10609,6 +10639,7 @@ int main(void)
     bad += test_way_back_2a();
     bad += test_keep_sends();
     bad += test_gesture_channel();
+    bad += test_gesture_resync();
     bad += test_u1();
     bad += test_u2();
     bad += test_u2c();
