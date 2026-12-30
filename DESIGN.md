@@ -18,7 +18,7 @@ Each rule comes from what FM-1 owners said about the stock firmware, Felucca and
 
    Tempo changes only while GLO is held, so it can't be bumped by accident. (#58, D#84, D#128)
    - A new unit starts with BPM LOCK on, and (U1) a unit coming from Felucca gets it turned on once at its first boot (`main.c`, `ui_set_rev`); the MENU can turn it off again.
-   - **SELECT turns pages** (phase 8; `ui.c` `page_step`, `ui_input.c` `select_turn`): either way, a detent a page, in the order the family's button steps them, stopping at the first and the last (no wrap). GLO's MIXER, DELAY, REVERB, CHORUS and GLOBAL are one family (U3). The button still steps forward from wherever SELECT left you. On a sheet (DRUM-X's SOUND, FM6's OPERATOR and ALL OPS; `ui.c` `sheet_t`) SELECT moves the knobs down the sheet first, then on to the page beside it.
+   - **SELECT turns pages** (phase 8; `ui.c` `page_step`, `ui_input.c` `select_turn`): either way, a detent a page, in the order the family's button steps them, stopping at the first and the last (no wrap). GLO's MIXER, DELAY, REVERB, CHORUS and GLOBAL are one family (U3); a build with `HYP_LAYOUT` puts POTS 1–8 after them (see POTS). The button still steps forward from wherever SELECT left you. On a sheet (DRUM-X's SOUND, FM6's OPERATOR and ALL OPS; `ui.c` `sheet_t`) SELECT moves the knobs down the sheet first, then on to the page beside it.
    - On HOME (no pages) SELECT still says BPM LOCKED; with a layer held it does nothing to the page under it. With BPM LOCK OFF, SELECT is the tempo everywhere, Felucca's way, except on the sheets, where nothing else reaches their rows (U1).
 4. **There is one modifier model: layers.** A button held for longer than the hold time (MENU > HOLD, every button's) shows its map, and SHIFT + the button keeps it open (U2: it was a double tap, which fast page flipping set off).
    - HOME held is **SHIFT**. Held alone a moment, its map covers the panel under the page's cards (U5, the review's A1; `ui_layer.c` `draw_shift`): what every control does on this page, 4 rows of 3 cells as the layer maps, this page's own jobs in TEXT (NOTES: PRESETS STEP, KEYS PICK, KEYS + REC WRITE, EDIT + REC CLEAR, + EDIT DELETE), the ones the same everywhere in MID, the SHIFT combos lit (+ SAVE TAKE, + REC REC SET, + BUTTON LOCK); the header's title says SHIFT, the footer LET GO: MENU. A combo ends it; HINTS OFF shows none.
@@ -55,7 +55,7 @@ Things to avoid:
 | ARP | ARP pages | PERFORM layer: the list's entries or the scenes on the white keys, mutes on the black, throws on K1–K4, LAUNCH on SELECT | Lock |
 | SAVE | Its page family (PRESETS, USER, PATTERNS, PROJECT): the page it was left on, USER the first time (U3) | **UNDO**, one level back (6 levels kept) | — |
 | FX | FX pages | FX layer: effects on the white keys; on the black the tracks' MUTE as GLO's ((2.0, D 1A): a tap latches it, held the track is cut; see One mute), macros on K1–K4 | Lock the layer open; locked, it latches (U2: MENU > FX LATCH retired) |
-| GLO | MIXER, DELAY, REVERB, CHORUS, GLOBAL (U3: the buses, FX's before; SYSTEM gone) | GLO layer: mutes, solos, tap tempo; with SELECT: tempo | Lock |
+| GLO | MIXER, DELAY, REVERB, CHORUS, GLOBAL (U3: the buses, FX's before; SYSTEM gone), then POTS 1–8 with `HYP_LAYOUT` | GLO layer: mutes, solos, tap tempo; with SELECT: tempo | Lock |
 | SEL | SCALE, CHORD (1.2.1, #8: the button is printed SEL; the page was SCL) | SEL layer: root on the keys | Lock |
 | EDIT | EDIT pages, on every page (U2; on NOTES with REC armed it clears the cursor step, with a step held its locks) | EDIT layer: engine on the keys | Lock |
 | SEQ | SEQ pages | SEQ TOOLS, on every page (U2) | Lock |
@@ -275,6 +275,19 @@ Add a combo here before adding it to the code. Every SHIFT combo has to appear o
   - Once the knob rests (120 ms), the throw glides back in a line over one bar ((2.0, D 2A) over MENU › CONTROL › RETURN's time: One way back). STOP drops it at once. It never goes past the parameter's range. (2.0) OCT+ in PERFORM keeps every throw out: its value as it sounds then becomes the parameter's own (`throw_keep`; not recorded, no undo, as MOMENTARY's OCT+).
   - It's never saved and never edits the sound: the audio interrupt puts it on at the start of each block (so a note starting then reads it too, its attack for example) and takes it off after the mix. What the screen, the editor, projects and presets see is always the parameter's own value. Automation or a lock writing the parameter meanwhile wins.
 - **Timing:** Felucca rounds each DIV's step down to whole samples, so 1/32 and triplet tracks run a few samples a beat ahead of 1/16's. Their step starting less than half a step before the bar line counts as the bar's.
+
+**POTS** (GLO › POTS 1–8, after GLOBAL; a build with `HYP_LAYOUT` only; `params.c` `PAGES`, `gesture_out.c` `go_rel`,
+[docs/GESTURE_OUT.md](docs/GESTURE_OUT.md)): eight pages of four assignable knobs that send and set nothing, for a
+host to learn.
+- **Reached as any page:** press GLO and turn SELECT, or tap GLO past GLOBAL. They are GLO's pages because what they
+  send is the unit's, not a track's or an engine's, as the buses beside them; no key, no combo and no button of their
+  own, and GLO lights for them as for the MIXER.
+- **What a knob sends:** CC 64 + page × 4 + knob on GESTURE OUT's channel, so the 32 pots are CC 64–95. Relative, as
+  the knobs are endless encoders: the detents turned since the last pass, 1–63 right and 127–65 left, the encoding
+  MENU › MIDI › REMOTE reads on the way in. A fast turn is one CC with the whole move, and nothing is deduped: the
+  same turn again sends again.
+- **The cards** name each pot P\<page\>.\<knob\> (P4.2) and read the CC it sends: a value only read, so MID with no
+  gauge. GESTURE OUT OFF and they read OFF and dim, with the footer saying MENU › MIDI › GESTURE OUT.
 
 **DUCK** (FX › DUCK, after SLICER; `duck.c`): a track dips under another track's hits, the classic sidechain pump.
 - **Knob 1 BY:** the track it ducks under, OFF or T1–T6. The knob steps over the track itself.

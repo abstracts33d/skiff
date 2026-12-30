@@ -62,6 +62,45 @@ never left the device.
 
 OFF only silences the CC out; the gesture itself still acts (a mute still mutes).
 
+## POTS (HYP_LAYOUT only)
+
+`HYP_LAYOUT=1` adds eight pages, POTS 1 to POTS 8, after GLO's buses (`firmware/src/params.c` `PAGES`): press GLO and
+turn SELECT, or tap GLO past GLOBAL. Each page gives KNOB 1-4 to four assignable pots that send and set nothing.
+
+CC = 64 + page * 4 + knob, with the page 0-7 and the knob 0-3, so the 32 pots are CC 64-95: POTS 1's knobs are 64-67,
+POTS 4's KNOB 2 is 77, POTS 8's KNOB 4 is 95. They sit above the contract's ids (20-63) and below the channel-mode
+numbers (96 and up); `gesture_out.h` static-asserts both bounds.
+
+| Page | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
+|---|---|---|---|---|
+| POTS 1 | 64 | 65 | 66 | 67 |
+| POTS 2 | 68 | 69 | 70 | 71 |
+| POTS 3 | 72 | 73 | 74 | 75 |
+| POTS 4 | 76 | 77 | 78 | 79 |
+| POTS 5 | 80 | 81 | 82 | 83 |
+| POTS 6 | 84 | 85 | 86 | 87 |
+| POTS 7 | 88 | 89 | 90 | 91 |
+| POTS 8 | 92 | 93 | 94 | 95 |
+
+**Relative, two's complement.** Skiff's knobs are endless encoders (`firmware/hal/fm1_input.h`: the HAL counts
+detents, `fm1_enc_take` hands over a signed step count), so a pot has no position to send. Each turn sends the
+detents it moved: 1-63 that many clicks right, 127-65 left (-1 is 127, -63 is 65), 0 and 64 nothing. This is the
+encoding MENU > MIDI > REMOTE already reads on the way in (`midi_control.c` `midi_event`), so one host convention
+covers both directions. The detents go out raw, with no knob acceleration: a relative CC is the knob's own clicks and
+the host scales them.
+
+**One CC a pass.** `panel_enc` hands over a pass' detents summed (`ui_input.c`, one read a pass), so a fast turn
+leaves as one CC with the whole delta, not one CC a detent. Emission is the main loop's, as the rest of the contract.
+
+**No state.** A relative CC is an event, not a value, so `go_rel` keeps no `go_state` slot, dedups nothing (the same
+turn again sends again) and takes no part in the full-state resync - there is nothing to resend. A ring-full drop
+loses that detent rather than re-sending it later, where it would land on top of the turns that followed. GESTURE OUT
+OFF silences the pots as it silences the contract's own ids.
+
+**On screen.** Each card is named P\<page\>.\<knob\> (P4.2) and reads the CC it sends, as a value only read: MID, no
+gauge. With GESTURE OUT off the cards read OFF and dim, and the footer says MENU > MIDI > GESTURE OUT. The banks are
+GLO's pages, so the GLO button lights for them and they are counted in its n/m (POTS 1 is 6/13).
+
 ## HYP_LAYOUT
 
 `HYP_LAYOUT=1` (`BUILDING.md`) replaces the FX layer's 14-key map with the HYP-1 firmware's 27-key one, identity by
