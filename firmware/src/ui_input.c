@@ -92,7 +92,7 @@ static int mom_turn(uint32_t k, int32_t s)
     if (ui.home) {
         d = home_param(k, &vp);
     } else if (pg->scope == SC_TRK && !lock_held()) {  /* MIXER: the selected track's LEVEL PAN REVERB MUTE */
-        static const uint8_t MIX_ID[4] = {P_LEVEL, P_PAN, P_REV, P_MUTE};   /* (tracks_edit's knobs) */
+        static const uint8_t MIX_ID[4] = {P_LEVEL, P_PAN, P_REV, MIX_P3};   /* (tracks_edit's knobs) */
         vp = &TSEL->p[MIX_ID[k & 3u]];
         d = &TP[MIX_ID[k & 3u]];
     } else {
@@ -490,7 +490,8 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
 }
 
 /* MIXER page: KNOB 1 LEVEL, 2 PAN, 3 REV send, 4 MUTE of the selected track (right = ON, left = OFF: the
- * track itself is ALGORITHM's, on every page). Pattern length stays on SEQ. */
+ * track itself is ALGORITHM's, on every page). Pattern length stays on SEQ.
+ * (the fork) HYP_LAYOUT: KNOB 4 is the CHORUS send instead (core.h MIX_P3: the FX layer owns the mutes) */
 static void tracks_edit(uint32_t slot, int32_t steps)
 {
     track_t *t = TSEL;
@@ -498,9 +499,15 @@ static void tracks_edit(uint32_t slot, int32_t steps)
     const param_desc_t *d;
     switch (slot) {
     case 3:
+#if HYP_LAYOUT
+        vp = &t->p[P_CHOR];
+        d = &TP[P_CHOR];
+        break;
+#else
         t->p[P_MUTE] = (int16_t)(steps > 0);
         ml_knob(t, P_MUTE);                             /* ((1.3) MIDI LEARN: picked) */
         return;
+#endif
     case 0:
         vp = &t->p[P_LEVEL];
         d = &TP[P_LEVEL];

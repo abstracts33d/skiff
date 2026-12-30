@@ -62,6 +62,14 @@ _Static_assert(NTRK <= 8 && NPART < VOICES_1CORE && VOICES_2CORE <= NVOICE * NPA
                                   * seq.c perf_key, ui_layer.c), with SAVE held in the layer latching what is tapped.
                                   * 0: Skiff's own map, unchanged */
 #endif
+/* (the fork) the MIXER page's fourth knob. Under HYP_LAYOUT the FX layer owns the mutes (ui_layer.c, a key per
+ * track), so the stock MUTE here duplicates them; CHORUS makes the knob the second send (CC OUT 93, beside
+ * REVERB's 91), live from the one mixer page */
+#if HYP_LAYOUT
+#define MIX_P3 P_CHOR
+#else
+#define MIX_P3 P_MUTE
+#endif
 #ifndef FELUCCA_LEGACY
 #define FELUCCA_LEGACY 0         /* (2.0, Tier B: design/TIER_B.md 10) the formats of before and their conversions: projects
                                   * FUN1..FUN9, SKF1, SKF2 (project.c, bank.c proj_migrate), user presets 1..3 and DIGITAL

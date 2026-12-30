@@ -1011,6 +1011,17 @@ static int test_tracks(void)
     hold(B_SAVE);
     bad += check("#94 MIXER: SAVE held undoes it", trk[0].preset == before.preset && !memcmp(trk[0].p, before.p, sizeof before.p));
     turn(EN_K4, 1);
+#if HYP_LAYOUT
+    bad += check("(the fork) MIXER KNOB 4: CHORUS send, the mute untouched (the FX layer owns it)",
+                 trk[0].p[P_CHOR] == before.p[P_CHOR] + 1 && trk[0].p[P_MUTE] == before.p[P_MUTE] && song.sel == 0);
+    turn(EN_K1, -3);
+    bad += check("KNOB 1 changes LEVEL only (CHORUS stays)",
+                 trk[0].p[P_CHOR] == before.p[P_CHOR] + 1 && trk[0].p[P_LEVEL] == before.p[P_LEVEL] - 3);
+    turn(EN_K2, 2);
+    bad += check("KNOB 2 changes PAN", trk[0].p[P_PAN] == before.p[P_PAN] + 2);
+    turn(EN_K4, -1);
+    bad += check("(the fork) MIXER KNOB 4 left: CHORUS back", trk[0].p[P_CHOR] == before.p[P_CHOR]);
+#else
     bad += check("MIXER KNOB 4 right: MUTE ON (the selected track stays)", trk[0].p[P_MUTE] == 1 && song.sel == 0);
     turn(EN_K1, -3);
     bad += check("KNOB 1 changes LEVEL only (MUTE stays)", trk[0].p[P_MUTE] == 1 && trk[0].p[P_LEVEL] == before.p[P_LEVEL] - 3);
@@ -1018,6 +1029,7 @@ static int test_tracks(void)
     bad += check("KNOB 2 changes PAN", trk[0].p[P_PAN] == before.p[P_PAN] + 2);
     turn(EN_K4, -1);
     bad += check("MIXER KNOB 4 left: MUTE OFF", trk[0].p[P_MUTE] == 0);
+#endif
     turn(EN_ALGO, 1);
     bad += check("ALGORITHM selects the track", song.sel == 1);
     return bad;

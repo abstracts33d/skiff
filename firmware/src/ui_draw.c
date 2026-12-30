@@ -972,7 +972,15 @@ static void draw_columns(void)
         card_mot_of(&TSEL->p[P_REV]);
         card_span_of(&TP[P_REV]);
         draw_column(2, "REVERB", val, unit, VR_LIVE, RATIO(&TP[P_REV], t->p[P_REV]), ICON_AUTO);
+#if HYP_LAYOUT
+        param_format(&TP[P_CHOR], t->p[P_CHOR], val, &unit);   /* (the fork) the second send in MUTE's place: the FX
+                                                                * layer owns the mutes (core.h MIX_P3) */
+        card_mot_of(&TSEL->p[P_CHOR]);
+        card_span_of(&TP[P_CHOR]);
+        draw_column(3, "CHORUS", val, unit, VR_LIVE, RATIO(&TP[P_CHOR], t->p[P_CHOR]), ICON_AUTO);
+#else
         draw_column(3, "MUTE", t->p[P_MUTE] ? "ON" : "OFF", "", t->p[P_MUTE] ? VR_ACCENT : VR_LIVE, -1, ICON_AUTO);
+#endif
         return;
     }
     if (cur_page()->graph == GR_BROWSE) {

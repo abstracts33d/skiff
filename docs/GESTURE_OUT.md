@@ -114,5 +114,9 @@ macro (KNOB 3 / 2) while held, at a fixed depth, and leave the knob itself untou
 SAVE held while the FX layer is open is the latch: what is tapped while SAVE is held stays on when SAVE and the layer
 both let go, and its own next tap alone turns it off (`perform.c perf_latch_on`).
 
+The MIXER page's fourth knob is the CHORUS send instead of MUTE (`core.h MIX_P3`): the FX layer owns the mutes under
+this map, so the knob was a duplicate. The page reads LEVEL PAN REVERB CHORUS, and with CC OUT on, both sends travel
+on the track's channel (REVERB CC 91, CHORUS CC 93).
+
 The default build (`HYP_LAYOUT=0`) keeps Skiff's own 14-key FX map; [README.md](../README.md)'s "The FX layer's keys"
 table describes that map only, not the HYP-1 one above.
