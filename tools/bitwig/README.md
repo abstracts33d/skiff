@@ -143,8 +143,9 @@ Switch `FX routing` to `User controls` and the three FX blocks go to 22 user con
 1/2` through `CC 54 throw 4`. Map each once by right clicking the target parameter, Learn controller assignment, and
 tapping the gesture on the device. Mutes, solos and mixer CCs stay hard bound either way.
 
-The FM-1's note, aftertouch and pitch bend messages are routed to the selected track as a note input on every
-channel, since each track plays out on its own. The CCs are read by the script either way.
+The FM-1's note, aftertouch and pitch bend messages arrive as seven selectable note inputs: `FM1 T1` to `FM1 T6`
+(one per track channel, pick them in each Bitwig track's input chooser for fixed multitimbral routing) and `FM1 all`
+(every channel merged, for sketching on whatever track is armed). The CCs are read by the script either way.
 
 ## Clock
 

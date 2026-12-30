@@ -276,7 +276,17 @@ function initUserControls() {
 // channel (1-6), so a mask that pins the status byte to channel 1 would drop
 // five tracks' keys.
 function initNoteInput(inPort) {
-  var notes = inPort.createNoteInput("FM1 keys", "8?????", "9?????", "A?????", "D?????", "E?????");
+  // One note input per track channel, so Bitwig's input chooser offers FM1 T1..T6
+  // and each track picks its own (the device plays every track on its own channel).
+  // FM1 all is the merged input for sketching on whatever track is armed.
+  var hex = "0123456789ABCDEF";
+  for (var ch = 0; ch < TRACK_COUNT; ch++) {
+    var c = hex.charAt(ch);
+    var perChannel = inPort.createNoteInput("FM1 T" + (ch + 1),
+      "8" + c + "????", "9" + c + "????", "A" + c + "????", "D" + c + "????", "E" + c + "????");
+    perChannel.setShouldConsumeEvents(false);
+  }
+  var notes = inPort.createNoteInput("FM1 all", "8?????", "9?????", "A?????", "D?????", "E?????");
   notes.setShouldConsumeEvents(false);
 }
 
