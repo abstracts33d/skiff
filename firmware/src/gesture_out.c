@@ -9,9 +9,11 @@
                                                           * motion.c, launch.c) */
 /* MENU > MIDI > GESTURE OUT (ui.c GO_CH_BYTE, menu_items.c MI_GESTURE: favorites.factory[14][30], read here as
  * MSET(14, 30) - ui.c's named macro isn't in scope yet, this file sits before it in the unity build, as seq.c's own
- * MSET(1, 1) does for AUTO CHANNEL): 0 off, 1..16 the channel, the same mset_ch() clamp REMOTE and AUTO CHANNEL use
- * (usb.c) - a stray byte above 16 reads as OFF, not a wrapped channel */
-uint32_t go_ch_setting(void) { return mset_ch(MSET(14, 30)); }
+ * MSET(1, 1) does for AUTO CHANNEL): stored 0 = unset, the default (every zeroed row: a fresh unit, and an upgrade
+ * from an already-marked Skiff record, since nothing ever wrote this byte before) -> CH 14; 1..16 an explicit
+ * channel; 17 an explicit OFF (the menu's own way to turn it off, so OFF survives a reload as OFF, not as "unset");
+ * 18..255 (corrupt flash) -> OFF, same as 17, via mset_ch's clamp */
+uint32_t go_ch_setting(void) { uint32_t b = MSET(14, 30); return b == 0u ? 14u : mset_ch(b); }
 uint32_t go_channel(void) { return go_ch_setting(); }
 #define GO_CH() go_channel()
 /* usb.c's mo ring takes events from three producers (the audio ISR, TIMER5 outside a render, the main loop with IRQs

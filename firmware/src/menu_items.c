@@ -218,7 +218,8 @@ static uint32_t menu_get(uint32_t row)
     case MI_NOTES: return 2u - notes_out();            /* ((2.2) OFF KEYS ALL: stored ALL 0, KEYS 1, OFF 2) */
     case MI_AUTOCH: return mset_ch(AUTO_BYTE & 31u);
     case MI_REMOTE: return mset_ch(CPU2_BYTE >> 3);
-    case MI_GESTURE: return mset_ch(GO_CH_BYTE);       /* (Skiff fork) performance gestures' CC out (gesture_out.c) */
+    case MI_GESTURE: return GO_CH_BYTE == 0u ? 14u : mset_ch(GO_CH_BYTE);   /* (Skiff fork) gesture_out.c's own decode:
+                                                        * stored 0 (unset) reads CH 14, as a fresh or upgraded unit's */
     case MI_HINTS: return ui_hints_off != 0;
     case MI_PREVIEW: return PREVIEW_SET ? 1u : 0u;
     case MI_RETURN: return ret_mode();
@@ -353,7 +354,8 @@ static void menu_put(uint32_t row, uint32_t v)
     case MI_NOTES: MIDI_BYTE = (uint8_t)((MIDI_BYTE & ~3u) | (2u - v % 3u)); break;   /* ((2.2) OFF KEYS ALL: 2 1 0) */
     case MI_AUTOCH: AUTO_BYTE = (uint8_t)((AUTO_BYTE & ~31u) | v); break;
     case MI_REMOTE: CPU2_BYTE = (uint8_t)((CPU2_BYTE & 7u) | v << 3); break;
-    case MI_GESTURE: GO_CH_BYTE = (uint8_t)v; break;   /* (Skiff fork) a byte of its own: no shift, no mask needed */
+    case MI_GESTURE: GO_CH_BYTE = (uint8_t)(v == 0u ? 17u : v); break;   /* (Skiff fork) OFF stores 17, an explicit
+                                                        * marker distinct from 0 (unset -> CH 14); CH n stores n */
     case MI_TUNE: song.g[G_TUNE] = (int16_t)((int32_t)v - 50); break;
     case MI_SYNC: case MI_PPQN: case MI_SYNCINV:       /* (the ISR reads it at its next block: sync_out.c) */
         ui_sync = (uint8_t)((row == MI_SYNCINV ? v : sync_get(MI_SYNCINV)) << 7 | (row == MI_SYNC ? v : sync_get(MI_SYNC)) << 5 |
@@ -407,7 +409,7 @@ static void settings_reset(void)
     MIDI_BYTE = 0;                                     /* ((2.2) NOTES OUT ALL, CLOCK OUT ON, CC OUT and THRU OFF; */
     menu_put(MI_AUTOCH, 0);                            /* AUTO CHANNEL and REMOTE OFF) */
     menu_put(MI_REMOTE, 0);
-    menu_put(MI_GESTURE, 14);                          /* (Skiff fork) GESTURE OUT CH 14, as a new unit's (settings_persist.c) */
+    GO_CH_BYTE = 0;                                     /* (Skiff fork) GESTURE OUT unset: CH 14, as a new unit's */
     ml_off();
     (void)ml_clear_all();
     menu_put(MI_TUNE, 50);

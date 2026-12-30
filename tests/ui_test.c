@@ -152,9 +152,8 @@ static void ui_power_on(void)
     memset(&nm, 0, sizeof nm);                    /* NAME closed, no project name */
     proj_name[0] = 0;
     proj_cur = PROJ_NO_SLOT;
-    memset(&favorites, 0, sizeof favorites);
-    favorites.factory[14][30] = 14u;              /* (Skiff fork) GESTURE OUT: CH 14, as settings_persist.c seeds a
-                                                    * fresh unit's (this memset bypasses that import path) */
+    memset(&favorites, 0, sizeof favorites);      /* (Skiff fork) GESTURE OUT's byte zeroed here reads CH 14 too
+                                                    * (gesture_out.c go_ch_setting: stored 0 = unset = the default) */
     layer_seen = 1u;                              /* ((2.5) the stopped capture's hint seen: test_free_hint's own) */
     memset(undo_ring, 0, sizeof undo_ring);   /* (Skiff: the undo ring, ui.c) */
     memcpy(dx_kit, DX_KIT_DEF, sizeof dx_kit);   /* ((Skiff phase 9) the factory kit: a DRUM-X preset loads others) */
@@ -8411,16 +8410,17 @@ static int test_gesture_channel(void)
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
     ok = MI_GESTURE == MI_REMOTE + 1u && MI_TAB[MI_GESTURE] == MTAB_MIDI && menu_n(MI_GESTURE) == 17u &&
-         str_eq(MI_NAME[MI_GESTURE], "GESTURE OUT") && menu_get(MI_GESTURE) == 14u &&
-         str_eq(menu_vname(MI_GESTURE, 0), "OFF") && str_eq(menu_vname(MI_GESTURE, 14), "CH 14");
+         str_eq(MI_NAME[MI_GESTURE], "GESTURE OUT") && !GO_CH_BYTE && menu_get(MI_GESTURE) == 14u &&
+         str_eq(menu_vname(MI_GESTURE, 0), "OFF") && str_eq(menu_vname(MI_GESTURE, 14), "CH 14");   /* stored 0:
+                                                          * unset, reads CH 14 (the fresh-unit and upgrade default) */
     menu_put(MI_GESTURE, 0);
-    ok &= !menu_get(MI_GESTURE) && !go_channel();
-    mo = mo_w;
+    ok &= GO_CH_BYTE == 17u && !menu_get(MI_GESTURE) && !go_channel();   /* OFF stores 17, not 0 (unset would read */
+    mo = mo_w;                                                          /* back as CH 14, not OFF) */
     lay_combo(B_GLO, black(1));
     key_up(black(1)); btn_up(B_GLO); frame();           /* a tap: T2 MUTE engaged (cut, then latched) */
     ok &= trk[1].p[P_MUTE] == 1 && !gates() && mo_w == mo;   /* OFF: the mute acts, silent, no CC out */
     menu_put(MI_GESTURE, 5);
-    ok &= menu_get(MI_GESTURE) == 5u && str_eq(menu_vname(MI_GESTURE, 5), "CH 5");
+    ok &= GO_CH_BYTE == 5u && menu_get(MI_GESTURE) == 5u && str_eq(menu_vname(MI_GESTURE, 5), "CH 5");
     frame();                                            /* settle: the mute poll catches T2's state up first (it was
                                                           * never sent while OFF), so the tap below is the only event */
     mo = mo_w;
