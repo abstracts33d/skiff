@@ -1551,9 +1551,11 @@ static void draw_layer(void)
 {
     uint32_t l = ui.layer % LAYER_N, sig = l * 7919u + ux.gen * 977u, rs;
     layer_cards(l);
-    if (l == LAYER_FX)
+    if (l == LAYER_FX)                                  /* ((2.0, D 1A) the black keys: GLO's MUTE; (HYP_LAYOUT) its
+                                                         * own blacks' SOLO and FILL, lys.solo/lys.fill's rather than
+                                                         * perf_held's, so the cell they engage needs its own terms) */
         sig += (perf_kill ? 0u : perf_held | perf_latched) * 31u + perf_latch_on * 11u + perf_act * 131u + perf_avail() * 7u + (uint32_t)perf_harm_on() * 3u +
-               glo_mutes() * 7717u + perf_cut * 2803u;   /* ((2.0, D 1A) the black keys: GLO's MUTE) */
+               glo_mutes() * 7717u + perf_cut * 2803u + perf_solo * 1299709u + (uint32_t)seq_fill * 104729u;
     else if (l == LAYER_GLO)
         sig += perf_solo * 31u + (uint32_t)song.g[G_CLOCK] * 5u + (uint32_t)seq_fill * 104729u +
                glo_mutes() * 131u + trk_top() * 1299709u + (perf_cut | perf_held >> PF_M1) * 2803u;   /* ((2.0) holds) */

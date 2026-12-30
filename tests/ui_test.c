@@ -6823,28 +6823,37 @@ static int test_hyp_map(void)
                   20u + key_place(k) : 34u + key_place(k) - 14u);
     }
     bad += check("(HYP_LAYOUT) every effect key sends the contract CC of its own position (20-27, 34-35, 36-39)", ok);
-    /* the two blacks the ISR leaves to the main loop: a SOLO key and FILL, their state and their contract CCs */
+    /* the two blacks the ISR leaves to the main loop: a SOLO key and FILL, their state, their contract CCs and
+     * their own cell lit (draw_layer's dirty-check sig had no perf_solo or seq_fill term, HYP_LAYOUT's only path to
+     * either: the CC went out and seq_fill/perf_solo changed, but the panel never redrew the cell) */
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;   /* ((2.2) the keys as pressed, no clock) */
     btn_down(B_FX); frames(400);
     {
         uint32_t mo0 = mo_w, so = black(HYP_SOLO0), fi = black(HYP_FILL);
+        uint32_t say = Y_GRAPH + (uint32_t)graph_pad() + LM_Y;            /* the black cells' row, in screen pixels */
+        uint32_t solo_px = (uint32_t)LH_BX(HYP_SOLO0) + 9u, fill_px = (uint32_t)LH_BX(HYP_FILL) + 9u;   /* clear of
+                                                                          * the centred word, inside the rounding */
         key_down(so); frame();                          /* F#4: T1 soloed while held */
-        ok = perf_solo == 1u && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 127u);
+        ok = perf_solo == 1u && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 127u) &&
+             swap16(host_screen[(say + 5u) * 240u + solo_px]) == T_ACCENT;
         mo0 = mo_w;
         key_up(so); frame();
-        ok &= !perf_solo && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 0u);
+        ok &= !perf_solo && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_SOLO1, 0u) &&
+              swap16(host_screen[(say + 5u) * 240u + solo_px]) == T_SURF;
         mo0 = mo_w;
         key_down(fi); frame();                          /* D#4: FILL while held (seq.c seq_fill, as GLO's F4) */
-        ok &= seq_fill && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 127u);
+        ok &= seq_fill && !gates() && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 127u) &&
+              swap16(host_screen[(say + 5u) * 240u + fill_px]) == T_ACCENT;
         mo0 = mo_w;
         key_up(fi); frame();
-        ok &= !seq_fill && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 0u);
+        ok &= !seq_fill && mo_w == mo0 + 1u && go_cc_at(mo0, GO_CC_BASE + GO_FILL, 0u) &&
+              swap16(host_screen[(say + 5u) * 240u + fill_px]) == T_SURF;
     }
     btn_up(B_FX); frame();
     usb.config = 0;
-    bad += check("(HYP_LAYOUT) the blacks the main loop owns: F#4 solos T1 while held (CC 41), D#4 is FILL (CC 40), "
-                 "both back to 0 when let go, neither a note", ok && !perf_held);
+    bad += check("(HYP_LAYOUT) the blacks the main loop owns: F#4 solos T1 while held (CC 41, its cell lit), D#4 is "
+                 "FILL (CC 40, its cell lit), both back to 0 and unlit when let go, neither a note", ok && !perf_held);
     return bad;
 }
 #endif
