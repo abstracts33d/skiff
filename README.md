@@ -696,7 +696,7 @@ Hold **HOME** and let it go for the menu. It is in five tabs: **DISPLAY** (THEME
 SCREEN OFF, HINTS), **CONTROL** (HOLD, KNOB ACCEL, BPM LOCK, SCALE LEDS, STEP PREVIEW, RETURN, KEEP SENDS), **AUDIO** (SPEAKER EQ,
 USB LEVEL, CLICK, CLICK LEVEL, COUNT-IN, TUNE, SYNC OUT, SYNC PPQN, SYNC INVERT), **SYSTEM** (RESTORE LAST, CPU, CPU CLOCK, HARDWARE CALIBRATION, RESET
 SETTINGS, ABOUT) and **MIDI** (CLOCK, CLOCK OUT, MIDI IN, AUTO CHANNEL, T1–T6 CHANNEL, PROGRAM CHANGE, NOTES OUT, CC OUT, THRU, REMOTE,
-MIDI LEARN, LEARN CLEAR); a tab of more than six rows scrolls.
+GESTURE OUT, MIDI LEARN, LEARN CLEAR); a tab of more than six rows scrolls.
 ALGORITHM or SELECT moves between the tabs and PRESETS through the rows of one; any of KNOB 1–4, or OCT+ / OCT−,
 changes the value (OCT+ opens HARDWARE CALIBRATION and ABOUT, starts MIDI LEARN and clears what it learned); press
 HOME to close the menu. RESET SETTINGS puts
@@ -770,6 +770,11 @@ every setting back as a new unit has it. The web editor's Settings tab reads and
   ALGORITHM, 86 PRESETS, 87 SELECT: relative, as an endless encoder's "two's complement" mode sends (1–63: that many
   clicks right; 127–65: left), as the panel's knobs turn (every page, acceleration, MIDI LEARN). Other messages on that
   channel act as usual
+- **GESTURE OUT** (MIDI): OFF (default) or CH 1–16 (CH 14 the first time it is turned on): on that channel, the FX
+  layer's effects, the six tracks' MUTE and SOLO, FILL, the drum lanes, PERFORM's throws and the scene as CC 20–63,
+  one fixed id each (see MIDI implementation); a switch 127 engaged / 0 released, a value 0–127; sent again only on
+  change, and in full again when a host connects or the channel goes from OFF to a channel. OFF only silences it,
+  the gesture still acts
 - **MIDI LEARN** (MIDI, 1.3): OCT+ turns it on and closes the menu. Turn a knob (on HOME, a sound page, the MIXER, the
   GLO layer's levels): the footer says what it picked; send a CC from your controller and it is learned to that
   parameter of that track. Turn the next knob for another; OCT− clears the picked one's CC, OCT+ is done. Up to 10 CCs,
@@ -849,6 +854,7 @@ says otherwise. Switch off MENU › MIDI › PROGRAM CHANGE to keep the current 
 | CC120, CC121, CC123 | sound off, reset controllers, notes off | — |
 | CC 102–115 (REMOTE's channel) | press the 14 buttons | — |
 | CC 116–119, 85–87 (REMOTE's channel) | turn KNOB 1–4, ALGORITHM, PRESETS, SELECT (relative) | — |
+| CC 20–63 (GESTURE OUT's channel) | — | the FX layer's effects, the tracks' MUTE and SOLO, FILL, the drum lanes, the throws and the scene, one id each, deduped, resent in full on a host connecting or OFF turned to a channel ([docs/GESTURE_OUT.md](docs/GESTURE_OUT.md)) |
 | CC0, CC32 (Bank Select) | picks the channel's track engine (see below); CC32 must be 0 | — |
 | Program Change | loads the *n*th preset of the bank's engine (no bank: of the track's own) | — |
 | Clock, Start, Continue, Stop | with CLOCK USB or TRS, from that source | CLOCK OUT ON, CLOCK INT: 24 a beat (stopped too), Start, Stop |

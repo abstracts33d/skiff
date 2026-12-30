@@ -82,7 +82,7 @@ in `tools/build.py`: the host tests build the console in):
 | `FELUCCA_SLICE` | 1 | the SLICE engine |
 | `FELUCCA_ICONS` | 1 | parameter icons on the knob cards |
 | `FELUCCA_FM4` | 0 | the retired DIGITAL engine (4-operator FM) instead of its FM6 conversion |
-| `HYP_LAYOUT` | 0 | the FX layer's 27 keys as the HYP-1 firmware arranges them, SAVE held in the layer latching what is tapped (`firmware/src/core.h`) |
+| `HYP_LAYOUT` | 0 | the FX layer's 27 keys as the HYP-1 firmware arranges them, SAVE held in the layer latching what is tapped (`firmware/src/core.h`; see [docs/GESTURE_OUT.md](docs/GESTURE_OUT.md)) |
 
 `FELUCCA_USB_LAYOUT` (`0` to `3`, default `0`) picks other USB descriptor layouts for testing; see
 `firmware/src/usb.c`.
