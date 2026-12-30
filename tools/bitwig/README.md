@@ -29,6 +29,9 @@ install -D fm1-perf.control.js ~/"Bitwig Studio/Controller Scripts/s33d/FM1 Perf
    pair, so a connected Felucca is usually picked up with no manual port choice.
 4. The device's MENU > MIDI > GESTURE OUT must be CH 14, or the script's `Gesture channel` preference must match
    whatever the device is set to.
+5. The mixer bindings assume MENU > MIDI > T1-T6 CHANNEL at its factory default, track *n* on CH *n*. A rebound track
+   channel misroutes silently: its CC 7/10/91/93/94 land on whichever of the six tracks the new channel numbers, or
+   nowhere above CH 6.
 
 ## Preferences
 
@@ -36,11 +39,14 @@ In the controller's panel (Settings > Controllers > FM1 Perf):
 
 | Setting | Category | Default | What it does |
 |---|---|---|---|
-| Gesture channel | Gesture | 14 | the channel the contract's CCs arrive on, 1-16 |
+| Gesture channel | Gesture | 14 | the channel the contract's CCs arrive on, `OFF` or 1-16 |
 | FX routing | Perf FX | Remote pages | `Remote pages` binds the FX blocks to the pinned device, `User controls` routes them to 22 user controls you map once |
 | FX switches A (CC 20-27) | Perf FX | 1 | which remote page of the pinned device block A uses |
 | FX switches B (CC 34-39) | Perf FX | 2 | same, block B |
 | FX macros and throws (CC 47-54) | Perf FX | 3 | same, block C |
+
+`OFF` matches the device's own GESTURE OUT OFF: the gesture branch listens nowhere, and the mixer CCs on channels 1-6
+keep working.
 
 Setting the gesture channel to 1-6 makes that channel's mixer CCs unreachable: the gesture branch is tested first, so
 CC 7/10/91/93/94 on that channel are swallowed. Keep the gesture channel at 7-16.
@@ -138,8 +144,8 @@ Switch `FX routing` to `User controls` and the three FX blocks go to 22 user con
 1/2` through `CC 54 throw 4`. Map each once by right clicking the target parameter, Learn controller assignment, and
 tapping the gesture on the device. Mutes, solos and mixer CCs stay hard bound either way.
 
-The FM-1's note, aftertouch and pitch bend messages are routed to the selected track as a note input, so the keys
-still play Bitwig. The CCs are read by the script in both cases.
+The FM-1's note, aftertouch and pitch bend messages are routed to the selected track as a note input on every
+channel, since each track plays out on its own. The CCs are read by the script either way.
 
 ## Clock
 
@@ -163,8 +169,8 @@ Open the script console first (the controller entry in Settings > Controllers ha
 | 8 | move PERFORM throw 1 | page 3 remote 5 sweeps, rest sits mid |
 | 9 | mute drum lane 1 on a drum track | pad 1 of the pinned drum device mutes |
 | 10 | move a track's volume on the device | that track's fader moves |
-| 11 | tap FILL | the console prints `fill on, no binding` |
-| 12 | recall a scene | the console prints `scene N, no binding` |
+| 11 | tap FILL | the console prints `FM1 Perf: fill on, no binding` |
+| 12 | recall a scene | the console prints `FM1 Perf: scene N, no binding` |
 
 Replug the device or restart Bitwig and the device resends the whole contract (the firmware's resync on host
 connect), so Bitwig lands on the device's current state with no manual sync.
@@ -176,14 +182,16 @@ marked `VERIFY` in the source:
 
 | What | Risk | If it fails |
 |---|---|---|
-| three remote page cursors on one device, each parked on its own page | they may share one page selection, in which case blocks B and C would write to page 1's remotes | set `FX routing` to `User controls` and map the 22 controls once |
 | `pageNames()` observer reporting a string array | the page index would not be re-applied when the pinned device changes | set the page by hand in the device, the page settings become advisory |
 | `DrumPad.mute()` on `createDrumPadBank(8)` items | drum lane mutes CC 56-63 | already guarded: the script catches, prints once and disables those CCs, nothing else breaks |
-| `CursorDeviceFollowMode` as a JS global | the script would fail to load at all | replace with the follow mode constant the host exposes |
 | `solo().set()` being additive | solo could act exclusive if the host routes it through the solo preference | use `toggleUsingPreferences()` or its inverse, depending on what is observed |
+
+The three page cursors carry distinct names, which is the documented way each keeps its own page selection rather
+than following the device's. Watch them anyway on the first run: if blocks B and C follow block A's page, set
+`FX routing` to `User controls` and map the 22 controls once.
 
 Also unverified: which of the two install folders this Bitwig install scans, and the exact console button location.
 Both are cosmetic, not behavioural.
 
 The CC dispatch itself (channel routing, every CC in the table, the user control fallback, the channel setting
-change) was exercised against a stub host, and the file passes `node --check`.
+change, `OFF`, and the note input masks) was exercised against a stub host, and the file passes `node --check`.

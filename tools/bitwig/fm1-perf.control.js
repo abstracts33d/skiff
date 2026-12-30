@@ -96,7 +96,12 @@ var USER_CONTROL_LABELS = [
   "CC 51 throw 1", "CC 52 throw 2", "CC 53 throw 3", "CC 54 throw 4"
 ];
 
-var gestureChannel = 13;        // zero based, device default CH 14
+var CHANNEL_OFF = "OFF";
+
+// Zero based, device default CH 14. OFF is -1, which matches no channel, so
+// the gesture branch listens nowhere and the mixer CCs on channels 1-6 keep
+// working: the same split the firmware's own OFF makes.
+var gestureChannel = 13;
 var useRemotePages = true;      // false routes the three blocks to user controls
 var tracks = [];
 var padMutes = null;
@@ -112,7 +117,7 @@ function warnOnce(message) {
 }
 
 function channelOptions() {
-  var options = [];
+  var options = [CHANNEL_OFF];
   for (var i = 1; i <= 16; i++) {
     options.push("" + i);
   }
@@ -132,7 +137,7 @@ function initPreferences() {
 
   var channel = prefs.getEnumSetting("Gesture channel", "Gesture", channelOptions(), "14");
   channel.addValueObserver(function (value) {
-    gestureChannel = parseInt(value, 10) - 1;
+    gestureChannel = value === CHANNEL_OFF ? -1 : parseInt(value, 10) - 1;
     host.println("FM1 Perf: gesture channel " + value);
   });
 
@@ -170,8 +175,6 @@ function makeTrackTarget(track) {
     pan: track.pan(),
     sends: []
   };
-  target.mute.markInterested();
-  target.solo.markInterested();
   for (var i = 0; i < SEND_COUNT; i++) {
     target.sends.push(track.sendBank().getItemAt(i));
   }
@@ -180,21 +183,19 @@ function makeTrackTarget(track) {
 
 function initFxDevice() {
   var fxTrack = host.createCursorTrack("FM1_PERF_FX_TRACK", "FM1 Perf FX", 0, 0, true);
-  // VERIFY: CursorDeviceFollowMode is reachable as a global in the JS API.
   var device = fxTrack.createCursorDevice("FM1_PERF_FX", "Perf FX", 0, CursorDeviceFollowMode.FIRST_DEVICE);
-  device.isPinned().markInterested();
 
   for (var i = 0; i < BLOCKS.length; i++) {
     initBlockPage(device, BLOCKS[i]);
   }
 }
 
-// VERIFY: three independent page cursors on one device, each parked on its own
-// page index. When they turn out to share one selection, every block follows
-// block A's page; switch "FX routing" to "User controls" and map once instead.
+// Three page cursors on one device, each parked on its own page index. Their
+// distinct names are what keeps them independent: a named page cursor carries
+// its own selection instead of following the device's. The "FX routing"
+// preference is the way out if a host ties them together anyway.
 function initBlockPage(device, block) {
   block.page = device.createCursorRemoteControlsPage("FM1 " + block.key, 8, "");
-  block.page.selectedPageIndex().markInterested();
   block.params = [];
   for (var i = 0; i < block.size; i++) {
     block.params.push(block.page.getParameter(i));
@@ -223,14 +224,11 @@ function applyPageIndex(block) {
 function initDrumDevice() {
   var drumTrack = host.createCursorTrack("FM1_PERF_DRUM_TRACK", "FM1 Perf drum", 0, 0, true);
   var device = drumTrack.createCursorDevice("FM1_PERF_DRUM", "Perf drum", 0, CursorDeviceFollowMode.FIRST_INSTRUMENT);
-  device.isPinned().markInterested();
   try {
     var pads = device.createDrumPadBank(PAD_COUNT);
     var mutes = [];
     for (var i = 0; i < PAD_COUNT; i++) {
-      var mute = pads.getItemAt(i).mute();
-      mute.markInterested();
-      mutes.push(mute);
+      mutes.push(pads.getItemAt(i).mute());
     }
     padMutes = mutes;
   } catch (e) {
@@ -246,8 +244,11 @@ function initUserControls() {
   }
 }
 
+// The channel nibble is a wildcard: the device plays each track on its own
+// channel (1-6), so a mask that pins the status byte to channel 1 would drop
+// five tracks' keys.
 function initNoteInput(inPort) {
-  var notes = inPort.createNoteInput("FM1 keys", "80????", "90????", "A0????", "D0????", "E0????");
+  var notes = inPort.createNoteInput("FM1 keys", "8?????", "9?????", "A?????", "D?????", "E?????");
   notes.setShouldConsumeEvents(false);
 }
 
