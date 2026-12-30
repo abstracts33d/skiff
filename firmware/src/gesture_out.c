@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Gesture CC out. Spec: ai-projects specs/2026-12-29-fm1-skiff-performance-firmware.md */
+/* Gesture CC out: the CC contract, its emission semantics and the resync behavior - docs/GESTURE_OUT.md */
 #include "gesture_out.h"
 #include <string.h>
 

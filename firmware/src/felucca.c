@@ -130,8 +130,7 @@ static void cast_piece(void);
 
 /* ------------------------------------------------- MIDI, sequencer --- */
 #include "usb.c"
-#include "gesture_out.c"           /* (Skiff) the gesture CC contract out (usb.c mo_put); dead code until later tasks
-                                    * hook perform.c / ui_layer.c into it */
+#include "gesture_out.c"           /* (Skiff) the gesture CC contract out; ui_layer.c polls into it */
 #if FELUCCA_UART
 #include "midi_uart.c"
 #endif

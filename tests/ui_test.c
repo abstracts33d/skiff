@@ -6780,8 +6780,8 @@ static int test_rec_layer(void)
  * so do the menu, a dialog, NAME; FX's LED shows them. FX held: as before (an effect while its key is held). MENU >
  * FX LATCH is gone */
 #if HYP_LAYOUT
-/* (HYP_LAYOUT) the whole FX map against the spec's table (ai-projects 2026-12-29, CC contract): what each of the 27
- * keys does, and that every effect key sends the contract id of its own position (identity, CC 20 + id) */
+/* (HYP_LAYOUT) the whole FX map against docs/GESTURE_OUT.md's CC contract table: what each of the 27 keys does, and
+ * that every effect key sends the contract id of its own position (identity, CC 20 + id) */
 static int test_hyp_map(void)
 {
     /* white place -> effect, then black place; PF_N: not an effect (the main loop's, or nothing) */
