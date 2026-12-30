@@ -86,6 +86,74 @@ int main(void)
         assert(cap_n == before + 1);
     }
 
+    /* (the fork) go_rel: POTS' relative pots, CC GO_REL_BASE + i, two's complement, nothing deduped */
+    {
+        uint32_t before = cap_n;
+        go_rel(0, 1);                            /* one detent right: CC 64, 1 */
+        assert(cap_n == before + 1u && cap_cc[cap_n - 1u] == 64u && cap_v[cap_n - 1u] == 1u &&
+               cap_ch[cap_n - 1u] == 14u);
+        go_rel(0, 1);                            /* the same turn again: an event stream, no dedup */
+        assert(cap_n == before + 2u && cap_v[cap_n - 1u] == 1u);
+        go_rel(0, -1);                           /* one detent left: 127 */
+        assert(cap_n == before + 3u && cap_v[cap_n - 1u] == 127u);
+        go_rel(0, -3);
+        assert(cap_v[cap_n - 1u] == 125u);       /* -3: 128 - 3 */
+        go_rel(0, 7);                            /* a pass' detents summed into one CC (ui_input.c reads them once) */
+        assert(cap_v[cap_n - 1u] == 7u);
+        go_rel(0, 0);                            /* a still knob says nothing (0 would read as no move) */
+        assert(cap_n == before + 5u);
+    }
+
+    /* the ends of the range clamp, and never onto 0 or 64 (both of which say "nothing turned") */
+    {
+        go_rel(0, 10000);
+        assert(cap_v[cap_n - 1u] == 63u);
+        go_rel(0, -10000);
+        assert(cap_v[cap_n - 1u] == 65u);        /* -63: 128 - 63 */
+    }
+
+    /* the page math: CC = 64 + page * 4 + knob. POTS 1 KNOB 1 is 64, POTS 4 KNOB 2 is 77, POTS 8 KNOB 4 is 95 */
+    go_rel(0, 1);                   assert(cap_cc[cap_n - 1u] == 64u);
+    go_rel(3u * 4u + 1u, 1);        assert(cap_cc[cap_n - 1u] == 77u);
+    go_rel(GO_REL_N - 1u, 1);       assert(cap_cc[cap_n - 1u] == 95u);
+
+    /* channel off: nothing out, as the contract's own ids */
+    {
+        uint32_t before = cap_n;
+        test_ch = 0;
+        go_rel(5, 4);
+        assert(cap_n == before);
+        test_ch = 9;                             /* the channel read once per call reaches the emit */
+        go_rel(5, 4);
+        assert(cap_n == before + 1u && cap_ch[cap_n - 1u] == 9u);
+        test_ch = 14;
+    }
+
+    /* out-of-range pot: ignored */
+    {
+        uint32_t before = cap_n;
+        go_rel(GO_REL_N, 1);
+        assert(cap_n == before);
+    }
+
+    /* a dropped relative CC is not retried: it has no value to re-send, and the turns after it have gone out */
+    {
+        uint32_t before = cap_n;
+        test_emit_fail = 1;
+        go_rel(2, 5);
+        assert(cap_n == before);
+        test_emit_fail = 0;
+        go_rel(2, 1);                            /* the next turn is its own detent, not the dropped one again */
+        assert(cap_n == before + 1u && cap_v[cap_n - 1u] == 1u);
+    }
+
+    /* go_resync leaves the relative pots alone: they hold no state for it to clear */
+    {
+        uint32_t before = cap_n;
+        go_resync();
+        assert(cap_n == before);
+    }
+
     puts("gesture_out_test OK");
     return 0;
 }

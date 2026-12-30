@@ -19,12 +19,22 @@ enum {
 };
 #define GO_CC_BASE 20u
 
+/* (the fork) POTS: eight pages of four assignable knobs, CC GO_REL_BASE + page * 4 + knob (64..95). Relative, so
+ * these carry no state: no dedup, no go_state slot, nothing for go_resync to resend - a detent is an event, and an
+ * event missed is gone. They sit above the contract's own ids and below CC 96 (the channel-mode numbers) */
+#define GO_REL_BASE 64u
+#define GO_REL_N 32u
+_Static_assert(GO_CC_BASE + GO_N <= GO_REL_BASE, "the relative range starts past the contract's last id");
+_Static_assert(GO_REL_BASE + GO_REL_N <= 96u, "the relative range ends before the channel-mode CCs");
+
 /* Main loop only (as midi_learn.c cc_knob): GO_EMIT guards mo_put with fm1_irq_off()/fm1_irq_on(), and the HAL has no
  * real nesting-safe variant (fm1_irq.h, fm1_flash.h irq_save/irq_restore: both plain cli/sti, no saved state) - a
  * caller that already has IRQs off (an ISR) would get them switched back on early. A hook on an ISR path (perform.c
  * perf_held) must defer into the main loop before calling these, not call them directly */
 void go_switch(uint32_t id, uint32_t on);     /* 127 / 0, deduped per id */
 void go_value(uint32_t id, uint32_t v);       /* continuous 0..127, deduped per id */
+void go_rel(uint32_t i, int32_t d);           /* (the fork) detents turned on relative pot i (0..GO_REL_N-1), two's
+                                                 * complement: nothing deduped, nothing stored */
 uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from settings) */
 
 void go_resync(void);                          /* main-loop context only: zero go_state, so the next poll's

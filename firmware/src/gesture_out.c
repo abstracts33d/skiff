@@ -70,3 +70,19 @@ void go_value(uint32_t id, uint32_t v)
     if (GO_EMIT(ch, GO_CC_BASE + id, v))
         go_state[id] = (uint8_t)(v + 1u);
 }
+
+/* (the fork) POTS' relative pots: the detents turned since the last main-loop pass, as a knob's panel_enc gives them
+ * (ui_input.c, one read a pass: a fast turn's detents arrive summed, and go out as one CC). Two's complement, the
+ * encoding REMOTE already reads on the way in (midi_control.c midi_event: d2 < 64 that many clicks right, else
+ * d2 - 128 left), so a host template written for one direction reads the other. 0 and 64 say nothing, so a still
+ * knob sends nothing and a turn is never swallowed. No dedup and no go_state: a relative CC has no value to be
+ * deduped against, and nothing for go_resync to resend. A drop (the ring full, GO_EMIT 0) loses that detent rather
+ * than re-sending it later, where it would land on top of the turns that followed */
+void go_rel(uint32_t i, int32_t d)
+{
+    uint32_t ch = GO_CH();          /* one read: the guard and the emit see the same channel */
+    if (i >= GO_REL_N || !ch || !d)
+        return;
+    d = d > 63 ? 63 : d < -63 ? -63 : d;
+    (void)GO_EMIT(ch, GO_REL_BASE + i, (uint32_t)d & 0x7Fu);
+}
