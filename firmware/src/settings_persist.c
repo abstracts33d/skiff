@@ -11,7 +11,7 @@
  * (ui.c ui_perf_keys: 0 TRACK, 1 SCENE); [15][24]: Skiff's mark, 0xA5 (before 2.0 bank.c's, set once it had freed its
  * old scenes); [15][23]: (Skiff U1) ui.c ui_set_rev, the one-time changes done; [15][21]: (Skiff phase 9) PRESETS' LIST type (ui.c ui_ptag; 0 = none, an unknown value
  * read as none). ([14][0] .. [15][17] held Skiff's scenes before phase 5; row 14 is DRUM-X's since.) [14][30]:
- * (Skiff fork) GESTURE OUT's channel (ui.c GO_CH_BYTE, gesture_out.c go_ch_setting): a byte no engine uses, past
+ * (Skiff fork) GESTURE OUT's channel (ui.c GO_CH_BYTE, gesture_out.c go_channel): a byte no engine uses, past
  * DRUM-X's presets and THEME CUSTOM's colours ([14][0..29]); 0 unset (-> CH 14, zeroed rows read it as the default,
  * no seed needed here), 1..16 an explicit channel, 17 an explicit OFF.
  * MENU's flags (ui.c PREF_*) are append-only bits whose 0 is the default: BPM LOCK (16) is clear in every older setting

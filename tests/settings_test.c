@@ -211,7 +211,7 @@ int main(void)
         p = original; assert(settings_import(&p, sizeof p) == 1);
     }
     {   /* (Skiff fork) GESTURE OUT (ui.c GO_CH_BYTE, favorites.factory[14][30], menu_items.c MI_GESTURE): stored 0 is
-         * unset, not OFF - it decodes to CH 14 (gesture_out.c go_ch_setting, menu_items.c menu_get), so a fresh
+         * unset, not OFF - it decodes to CH 14 (gesture_out.c go_channel, menu_items.c menu_get), so a fresh
          * record AND an upgrade from an already-marked Skiff record (byte already 0, the common real-world case:
          * nothing ever wrote it before) both read CH 14, no seeding needed here. 1 OFF is explicit: stored 17 */
         p = original; assert(settings_import(&p, sizeof p) == 1 && !favorites.factory[14][30]);   /* no mark: 0 */

@@ -198,7 +198,7 @@ static const uint8_t *const mch_io = &ui_mch(0);
 #define PREF_KEEP_SENDS (32u << 16)              /* ((2.5) MENU > CONTROL > KEEP SENDS ON: [15][17] bit 5, free (not MIDI's: */
 static const uint8_t *const ks_io = &MIDI_BYTE;   /* a settings byte the MENU's flags reach); params.c param_kept) */
 #define AUTO_BYTE (favorites.factory[ENGI_DIGITAL][1])
-/* (Skiff fork) MENU > MIDI > GESTURE OUT: performance gestures' CC out channel (gesture_out.c go_ch_setting, the real
+/* (Skiff fork) MENU > MIDI > GESTURE OUT: performance gestures' CC out channel (gesture_out.c go_channel, the real
  * MSET read; ui_layer.c and perform.c the hooks), a byte no engine uses: row 14 (DRUM-X's, past its presets -
  * eng_drumx.c DRUMX_PRESETS <= 64, bytes 0..7 - and past THEME CUSTOM's colours, CPAL_COLS bytes 8..29) leaves
  * bytes 30 and 31 free; this takes 30. Stored 0 = unset (every zeroed row: a fresh unit, or an upgrade from an

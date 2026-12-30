@@ -153,7 +153,7 @@ static void ui_power_on(void)
     proj_name[0] = 0;
     proj_cur = PROJ_NO_SLOT;
     memset(&favorites, 0, sizeof favorites);      /* (Skiff fork) GESTURE OUT's byte zeroed here reads CH 14 too
-                                                    * (gesture_out.c go_ch_setting: stored 0 = unset = the default) */
+                                                    * (gesture_out.c go_channel: stored 0 = unset = the default) */
     layer_seen = 1u;                              /* ((2.5) the stopped capture's hint seen: test_free_hint's own) */
     memset(undo_ring, 0, sizeof undo_ring);   /* (Skiff: the undo ring, ui.c) */
     memcpy(dx_kit, DX_KIT_DEF, sizeof dx_kit);   /* ((Skiff phase 9) the factory kit: a DRUM-X preset loads others) */
@@ -8401,7 +8401,7 @@ static int test_way_back_2a(void)
     return bad;
 }
 
-/* MENU > MIDI > GESTURE OUT (menu_items.c MI_GESTURE, gesture_out.c go_ch_setting): OFF, CH 1..16, default CH 14. OFF
+/* MENU > MIDI > GESTURE OUT (menu_items.c MI_GESTURE, gesture_out.c go_channel): OFF, CH 1..16, default CH 14. OFF
  * silences the gesture CC out; the gesture itself still acts (a mute still mutes, silent either way) */
 static int test_gesture_channel(void)
 {

@@ -14,8 +14,7 @@
  * from an already-marked Skiff record, since nothing ever wrote this byte before) -> CH 14; 1..16 an explicit
  * channel; 17 an explicit OFF (the menu's own way to turn it off, so OFF survives a reload as OFF, not as "unset");
  * 18..255 (corrupt flash) -> OFF, same as 17, via mset_ch's clamp */
-uint32_t go_ch_setting(void) { uint32_t b = MSET(14, 30); return b == 0u ? 14u : mset_ch(b); }
-uint32_t go_channel(void) { return go_ch_setting(); }
+uint32_t go_channel(void) { uint32_t b = MSET(14, 30); return b == 0u ? 14u : mset_ch(b); }
 #define GO_CH() go_channel()
 /* usb.c's mo ring takes events from three producers (the audio ISR, TIMER5 outside a render, the main loop with IRQs
  * off); go_switch/go_value are the main loop's, as midi_learn.c cc_knob. fm1_irq_off()/fm1_irq_on() (fm1_irq.h) is a
