@@ -43,6 +43,16 @@ var CC_VOLUME = 7;
 var CC_PAN = 10;
 var CC_SEND = [91, 93, 94];
 
+// POTS, the 8x4 assignable knob banks (HYP_LAYOUT firmware). CC 64-95 on the
+// gesture channel, relative two's complement: 1-63 that many detents right,
+// 127-65 left, one CC per main loop pass with the detents summed. Banks 1-7
+// land on 28 relative user controls; bank 8 is the automap, driving remotes
+// 1-4 of the selected device's selected remote page.
+var CC_POT_FIRST = 64;
+var CC_POT_LAST = 95;
+var POT_BANKS = 8;
+var POT_KNOBS = 4;
+
 // The three blocks of the contract that land on remote controls. Each block is
 // one contiguous CC run, one remote controls page, and one run of user
 // controls for the map-once fallback.
@@ -85,8 +95,9 @@ var BLOCKS = [
   }
 ];
 
-var USER_CONTROL_COUNT = 27;   // 22 FX fallback controls + 5 spare knobs (track 6's mixer CCs, when assignable)
-var SPARE_FIRST = 22;          // controls 22-26: Spare 1-5
+var SPARE_FIRST = 22;          // controls 22-26: Spare 1-5 (track 6's mixer CCs, when assignable)
+var POT_FIRST_UC = 27;         // controls 27-54: Pot 1.1 to Pot 7.4 (POTS banks 1-7)
+var USER_CONTROL_COUNT = 55;   // 22 FX fallback + 5 spare + 28 pots
 
 var USER_CONTROL_LABELS = [
   "CC 20 repeat 1/2", "CC 21 repeat 1/4", "CC 22 repeat 1/6", "CC 23 repeat 1/8",
@@ -98,6 +109,11 @@ var USER_CONTROL_LABELS = [
   "Spare 1 (T6 LEVEL)", "Spare 2 (T6 PAN)", "Spare 3 (T6 send 1)",
   "Spare 4 (T6 send 2)", "Spare 5 (T6 send 3)"
 ];
+for (var potBank = 1; potBank <= POT_BANKS - 1; potBank++) {
+  for (var potKnob = 1; potKnob <= POT_KNOBS; potKnob++) {
+    USER_CONTROL_LABELS.push("Pot " + potBank + "." + potKnob);
+  }
+}
 
 var CHANNEL_OFF = "OFF";
 
@@ -111,6 +127,8 @@ var padMutes = null;
 var userControls = null;
 var pinnables = { fx: [], drum: [] };   // cursor track + device per pin button
 var spareKnobs = false;                 // true: T6's mixer CCs go to the Spare user controls
+var followParams = null;                // POTS bank 8's targets: selected device, selected page, remotes 1-4
+var potResolution = 128;                // detents for a full sweep of a pot target
 var warned = {};
 
 function warnOnce(message) {
@@ -150,6 +168,14 @@ function initPreferences() {
   spare.addValueObserver(function (value) {
     spareKnobs = value === "Assignable";
     host.println("FM1 Perf: T6 knobs " + value);
+  });
+
+  // Detents for a pot's full sweep. The firmware sends raw detents with no
+  // acceleration, so this is the only speed lever.
+  var potRes = prefs.getEnumSetting("Pot sweep", "Pots", ["64 detents", "128 detents", "256 detents"], "128 detents");
+  potRes.addValueObserver(function (value) {
+    potResolution = parseInt(value, 10);
+    host.println("FM1 Perf: pot sweep " + value);
   });
 
   var routing = prefs.getEnumSetting("FX routing", "Perf FX", ["Remote pages", "User controls"], "Remote pages");
@@ -275,6 +301,21 @@ function initDrumDevice() {
   }
 }
 
+// POTS bank 8, the automap. A third cursor pair that is never pinned: it
+// follows the device selected in the GUI, and the unnamed page cursor follows
+// that device's selected remote page. Bank 8's four knobs always drive remotes
+// 1-4 of whatever the user is looking at.
+function initFollowDevice() {
+  var followTrack = host.createCursorTrack("FM1_FOLLOW_TRACK", "FM1 Follow", 0, 0, true);
+  var device = followTrack.createCursorDevice("FM1_FOLLOW_DEV", "Follow", 0, CursorDeviceFollowMode.FOLLOW_SELECTION);
+  // VERIFY: the unnamed overload tracks the page selected in the editor.
+  var page = device.createCursorRemoteControlsPage(8);
+  followParams = [];
+  for (var i = 0; i < POT_KNOBS; i++) {
+    followParams.push(page.getParameter(i));
+  }
+}
+
 function initUserControls() {
   userControls = host.createUserControls(USER_CONTROL_COUNT);
   for (var i = 0; i < USER_CONTROL_COUNT; i++) {
@@ -305,6 +346,7 @@ function init() {
   initTrackBank();
   initFxDevice();
   initDrumDevice();
+  initFollowDevice();
   initUserControls();
 
   var inPort = host.getMidiInPort(0);
@@ -354,6 +396,10 @@ function onGestureCc(cc, value) {
   }
   if (cc === CC_SCENE) {
     host.println("FM1 Perf: scene " + value + ", no binding");
+    return;
+  }
+  if (cc >= CC_POT_FIRST && cc <= CC_POT_LAST) {
+    onPotCc(cc - CC_POT_FIRST, value);
     return;
   }
   var block = blockForCc(cc);
@@ -408,6 +454,25 @@ function writeBlock(block, slot, value) {
     return;
   }
   userControls.getControl(block.ucFirst + slot).set(value, 128);
+}
+
+// A POTS turn. The value is a two's complement detent count (1-63 right,
+// 127-65 left; the firmware never sends 0 or 64), the same encoding the
+// device's own REMOTE input reads. inc() moves the target by delta detents
+// out of potResolution, so the knob picks up wherever the target sits: no
+// takeover, no jumps.
+function onPotCc(index, value) {
+  // 0 and 64 mean no movement in this encoding; the firmware never sends
+  // either, and decoding 64 as -64 would be a wild jump.
+  if (value === 0 || value === 64) {
+    return;
+  }
+  var delta = value < 64 ? value : value - 128;
+  if (index >= (POT_BANKS - 1) * POT_KNOBS) {
+    followParams[index - (POT_BANKS - 1) * POT_KNOBS].inc(delta, potResolution);
+    return;
+  }
+  userControls.getControl(POT_FIRST_UC + index).inc(delta, potResolution);
 }
 
 function setPadMute(index, on) {

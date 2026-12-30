@@ -40,6 +40,7 @@ In the controller's panel (Settings > Controllers > FM1 Perf):
 | Setting | Category | Default | What it does |
 |---|---|---|---|
 | Gesture channel | Gesture | 14 | the channel the contract's CCs arrive on, `OFF` or 1-16 |
+| Pot sweep | Pots | 128 detents | how many POTS detents a full sweep of the target takes, 64/128/256 |
 | FX routing | Perf FX | Remote pages | `Remote pages` binds the FX blocks to the pinned device, `User controls` routes them to 22 user controls you map once |
 | FX switches A (CC 20-27) | Perf FX | 1 | which remote page of the pinned device block A uses |
 | FX switches B (CC 34-39) | Perf FX | 2 | same, block B |
@@ -134,6 +135,8 @@ If the chain's pages are in another order, change the three page settings instea
 | 47-54 | gesture | pinned FX device, page 3 remotes 1-8 | needs the page layout above |
 | 40 | gesture | fill, printed to the console | not bound |
 | 55 | gesture | scene index, printed to the console | not bound |
+| 64-91 | gesture | POTS banks 1-7, 28 relative user controls `Pot 1.1` to `Pot 7.4` | map once |
+| 92-95 | gesture | POTS bank 8, remotes 1-4 of the selected device's selected remote page | automatic |
 
 The six tracks are the first six of the main track bank: top level tracks in project order, effect and master tracks
 excluded. Mute and solo are written as state, never toggled, so the device and Bitwig cannot drift apart. Solo uses
@@ -195,6 +198,25 @@ Both are cosmetic, not behavioural.
 
 The CC dispatch itself (channel routing, every CC in the table, the user control fallback, the channel setting
 change, `OFF`, and the note input masks) was exercised against a stub host, and the file passes `node --check`.
+
+## POTS banks (HYP_LAYOUT firmware)
+
+The firmware's POTS pages ([docs/GESTURE_OUT.md](../../docs/GESTURE_OUT.md), POTS section) are eight banks of four
+assignable knobs reached on the device via GLO past GLOBAL. They send relative CCs 64-95 on the gesture channel, raw
+encoder detents in two's complement; the script decodes them and moves targets with `inc`, so a pot picks up wherever
+its target sits: no takeover, no jumps.
+
+Banks 1-7 (CC 64-91) land on 28 user controls, `Pot 1.1` to `Pot 7.4` (bank.knob, matching the device's P1.1-P7.4
+cards). Map one by right-clicking the Bitwig parameter, Learn controller assignment, and turning the pot on its POTS
+page. The crossfader rig's macro belongs here: map it to `Pot 1.1` and bank 1 knob 1 is the crossfader from any POTS
+state, for good.
+
+Bank 8 (CC 92-95) is the automap: its four knobs always drive remotes 1-4 of whatever device is selected in Bitwig,
+on whatever remote page that device shows. Select a device, open POTS 8, turn. Nothing to map, and it follows the
+selection even while the Perf FX and drum cursors stay pinned.
+
+`Pot sweep` scales the feel: a full sweep of the target takes 64, 128 or 256 detents. The firmware sends plain
+detents with no acceleration, so this is the speed lever.
 
 ## Spare knobs (T6)
 
