@@ -6794,7 +6794,8 @@ static int test_hyp_map(void)
     static const uint8_t BGO[11] = {GO_GATE16, GO_GATE8, GO_ECHOTHROW, GO_CRUSH, GO_N, GO_N, GO_N, GO_N, GO_N,
         GO_N, GO_N};
     int bad = 0, ok = 1;
-    uint32_t k, w = 0, b = 0, seen = 0;
+    uint32_t k, w = 0, b = 0;
+    uint64_t seen = 0;                               /* a bit per contract id: GO_N can grow past 31 (#126's note) */
     for (k = 0; k < 27u; k++) {
         uint32_t p = key_place(k), e = perf_key(k);
         if (key_black(k)) {
@@ -6808,7 +6809,7 @@ static int test_hyp_map(void)
         }
         if (e < PF_M1 && GO_OF_PF[e] < GO_N) {          /* no contract id sent by two keys */
             ok &= !((seen >> GO_OF_PF[e]) & 1u);
-            seen |= 1u << GO_OF_PF[e];
+            seen |= (uint64_t)1u << GO_OF_PF[e];
         }
     }
     ok &= w == 16u && b == 11u;

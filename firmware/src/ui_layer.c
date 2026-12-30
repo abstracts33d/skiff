@@ -673,9 +673,6 @@ static void layer_key(uint32_t l, uint32_t k)
         }
     }
 }
-/* the 14 FX keys, PF_R8 .. PF_VIN order (PF_ICON's), to their contract ids: repeats and REVERSE / TAPE STOP / LPF /
- * HPF / GATE / DUB keep their own names; FREEZE, OCT UP, OCT DN, FLANGE, VINYL take the otherwise-unused RPT12 RPT14
- * RPT16R CRUSH GATE8 (every key sends something; a HYP-1 layout remap makes this identity-by-position) */
 #if HYP_LAYOUT
 /* (HYP_LAYOUT) the HYP-1 map makes this identity by position, as the contract was written for. The effects it has no
  * key for send nothing: GO_N, which go_switch drops, so no id is sent by two keys */
@@ -686,6 +683,9 @@ static const uint8_t GO_OF_PF[PF_M1] = {
     [PF_FRZ] = GO_N, [PF_OUP] = GO_N, [PF_ODN] = GO_N, [PF_DUB] = GO_N, [PF_FLG] = GO_N, [PF_VIN] = GO_N,
 };
 #else
+/* the 14 FX keys, PF_R8 .. PF_VIN order (PF_ICON's), to their contract ids: repeats and REVERSE / TAPE STOP / LPF /
+ * HPF / GATE / DUB keep their own names; FREEZE, OCT UP, OCT DN, FLANGE, VINYL take the otherwise-unused RPT12 RPT14
+ * RPT16R CRUSH GATE8 (every key sends something) */
 static const uint8_t GO_OF_PF[PF_M1] = {
     GO_RPT18, GO_RPT116, GO_RPT132, GO_REVERSE, GO_LPF, GO_HPF, GO_TAPESTOP,
     GO_RPT12, GO_RPT14, GO_RPT16R, GO_GATE16, GO_ECHOTHROW, GO_CRUSH, GO_GATE8,
