@@ -526,7 +526,9 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SMIX,                    /* (Skiff, #21) EDIT > SAMPLES: a user sample's LEVEL, REVERB, DELAY (ui.c smx_zone) */
        GR_LMIX,                    /* (2.0, #36, the user's pick 1A) EDIT > LANE MIX: a kit's lane levels and pans */
        GR_FOLLOW,                  /* (2.1) SCL > FOLLOW: the chord it follows, as CHORD's (ui_graph.c graph_follow) */
-       GR_FXDLY, GR_FXREV };       /* (2.5) FX > DELAY, REVERB: the track's send beside the bus's own (page_desc) */
+       GR_FXDLY, GR_FXREV,         /* (2.5) FX > DELAY, REVERB: the track's send beside the bus's own (page_desc) */
+       GR_POTS };                  /* (the fork, HYP_LAYOUT) GLO > POTS 1..8: four assignable pots, each KNOB a
+                                    * relative CC out (gesture_out.c go_rel, docs/GESTURE_OUT.md) */
 
 typedef struct {
     const char *title;
@@ -586,6 +588,19 @@ static const page_t PAGES[] = {
     {"REVERB", FAM_GLO, SC_GLOBAL, GR_REVERB, {G_RTYPE, G_RSIZE, G_RDAMP, 0xFF}},   /* TYPE: ROOM / SPRING / HALL */
     {"CHORUS", FAM_GLO, SC_GLOBAL, GR_CHORUS, {G_CRATE, G_CDEPTH, G_CMODE, G_CFDBK}},   /* ((phase 9) MODE, FEEDBACK) */
     {"GLOBAL", FAM_GLO, SC_GLOBAL, GR_GLOBAL, {G_BPM, G_SWING, 0xFF, 0xFF}},   /* ((U3, R8) CLK TUNE: the MENU's) */
+#if HYP_LAYOUT
+    /* (the fork) the eight POTS banks, after GLO's buses: the knobs send, they do not set, so nothing here is a
+     * track's or an engine's (SC_GLOBAL, as the buses beside them). They are GLO's last pages, so GLO and SELECT
+     * reach them as they reach GLOBAL, their button lights as GLO's and their n/m counts with the rest */
+    {"POTS 1", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 2", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 3", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 4", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 5", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 6", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 7", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS 8", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+#endif
     {"PRESETS", FAM_SAVE, SC_GLOBAL, GR_BROWSE, {0xFF, 0xFF, 0xFF, 0xFF}},   /* browser: PRESETS knob / KNOB 1 */
     {"USER", FAM_SAVE, SC_GLOBAL, GR_USER, {0xFF, 0xFF, 0xFF, 0xFF}},       /* user presets: SLOT LOAD ERASE SAVE */
     {"PATTERNS", FAM_SAVE, SC_GLOBAL, GR_BANK, {0xFF, 0xFF, 0xFF, 0xFF}},   /* (Skiff phase 5) the pool: PATTERN LEN USED CLEAR */
@@ -601,6 +616,37 @@ static const page_t PAGES[] = {
     {"SONG", FAM_SEQ, SC_TRACK, GR_SONG, {0xFF, 0xFF, 0xFF, 0xFF}},   /* (Skiff phase 5) the lists (ui_input.c song_knob) */
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))
+
+/* (the fork) POTS: eight banks of four knobs, each knob a relative CC on GESTURE OUT's channel (gesture_out.c
+ * go_rel; docs/GESTURE_OUT.md). POTS_PAGE is the one test the rest of the UI makes, and it is a constant 0 in the
+ * stock build, so every POTS branch compiles out there with the pages themselves */
+#define POTS_BANKS 8u
+#define POTS_IDX(bank, knob) ((bank) * 4u + (knob))    /* the pot go_rel takes: it adds GO_REL_BASE */
+#if HYP_LAYOUT
+#define POTS_PAGE(pg) ((pg)->graph == GR_POTS)
+#else
+#define POTS_PAGE(pg) ((void)(pg), 0)                  /* the stock build has no POTS page, so every branch on one is
+                                                        * a constant 0 and compiles away with the two helpers below */
+#endif
+/* which bank a POTS page is, 0..POTS_BANKS-1: its place among them. They are one run in PAGES, so the first one's
+ * index is all this needs */
+static uint32_t pots_bank(const page_t *pg)
+{
+    uint32_t i;
+    for (i = 0; i < NPAGES && PAGES[i].graph != GR_POTS; i++)
+        ;
+    return ((uint32_t)(pg - PAGES) - i) % POTS_BANKS;
+}
+/* the card's label: P<bank>.<knob>, as docs/GESTURE_OUT.md names the pots (b holds 6) */
+static void pots_label(char *b, uint32_t bank, uint32_t knob)
+{
+    b[0] = 'P';
+    b[1] = (char)('1' + bank % POTS_BANKS);
+    b[2] = '.';
+    b[3] = (char)('1' + knob % 4u);
+    b[4] = 0;
+}
+
 /* (2.0, D 1A) the MOD page: the route KNOB 1 picks (0..10): the seven fixed routings (LFO DEST's and ENV DEST's of
  * before: the LFO to PITCH CUT SHAPE AMP, the ENV to PITCH CUT SHAPE), whose AMOUNT alone turns, then the matrix's
  * four slots (MOD_SLOT0 on), their SOURCE DEST AMOUNT */

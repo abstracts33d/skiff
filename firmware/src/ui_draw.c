@@ -627,8 +627,9 @@ static void draw_foot(void)
     int tiles = !ui.home && !grid_on() &&              /* ((Skiff 2.0) NOTES, FEEL, PATTERN: their hints; (issue #3) not */
                 (pg->graph == GR_ROLL || pg->graph == GR_FEEL || pg->graph == GR_STEPS ||   /* under HOME's; (2.5) */
                  pg->graph == GR_DELAY);                                                    /* GLO > DELAY's MODE */
-    int hints = act_cols() || ((grid_on() || tiles) && !ui_hints_off);   /* (the line says them, not the
-                                                       * sound; (Skiff U4) MENU > HINTS OFF: the sound) */
+    int hints = act_cols() || ((grid_on() || tiles || POTS_PAGE(pg)) && !ui_hints_off);   /* (the line says them, not
+                                                       * the sound; (Skiff U4) MENU > HINTS OFF: the sound. (the fork)
+                                                       * a POTS bank's line is its channel) */
     uint32_t ret = mom_down() && mom_held(0) ? 1u + ret_mode() : 0u;   /* ((2.0, D 2A) MOMENTARY: how its values */
                                                        /* come back, OCT+ KEEP, for the whole line */
     if (fr.on) {                                       /* ((2.5) a FREE TAKE's picker: its keys, as a layer's footer */
@@ -676,6 +677,9 @@ static void draw_foot(void)
     }
     if (grid_on())
         sig += 0x51EDu + (uint32_t)black_held(GK_ACC) * 977u;
+    if (POTS_PAGE(pg))                                 /* (the fork) its line names the channel, so a MENU change to it
+                                                        * has to redraw the footer */
+        sig += go_channel() * 2311u;
     if (tiles)                                         /* (Skiff U1) the REC hint comes and goes with the arming; */
         sig += ((song.rec >> song.sel) & 1u) * 4421u + (uint32_t)(pg->graph == GR_ROLL && sel_note(t)) * 7351u +   /* (2.5) */
                nsel.a1 * 131u;                                             /* the delete hint with a note there */
@@ -778,6 +782,18 @@ static void draw_foot(void)
             else if (pg->graph == GR_ROLL)
                 cv_key_hint(x, ly - KC_TY, KC_KEYS, (song.rec >> song.sel) & 1u ? "WRITE" : "PICK", 1, T_BG);
         }
+    } else if (POTS_PAGE(pg) && !ui_hints_off) {       /* (the fork) a POTS bank: the channel its knobs send on, and
+                                                        * where to turn it on while it is off (the cards say OFF; the
+                                                        * way out belongs on the line, DESIGN.md rule 11) */
+        char b[28];
+        uint32_t ch = go_channel();
+        if (ch) {
+            str_cpy(b, "GESTURE OUT CH ", sizeof b);
+            fmt_int(b + str_len(b), (int32_t)ch);
+        } else {
+            str_cpy(b, "MENU > MIDI > GESTURE OUT", sizeof b);
+        }
+        cv_free_text(8, ly, &AF_S, b, ch ? T_MID : T_ACCENT, T_BG, foot_hint_r(ti) - 8);
     }
     {   /* the track's cushion, engine name, sound, page title at the right with its icon before it (MIXER, SONG,
          * CHANCE, AUTOMATION); icons: their ink on the names' capitals */
@@ -973,6 +989,20 @@ static void draw_columns(void)
     }
     if (sheet_of(cur_page()->graph)) {                   /* (Skiff phase 7, 8; FM6 LAB) a sheet's window (SHEETS) */
         sheet_of(cur_page()->graph)->cards();
+        return;
+    }
+    if (POTS_PAGE(cur_page())) {                         /* (the fork) a POTS bank: the four pots, each named P<bank>.
+                                                          * <knob> and reading the CC it sends. A relative pot holds no
+                                                          * value, so the card is a value only read: MID, no gauge
+                                                          * (DESIGN.md rule 2). With GESTURE OUT off it says OFF and
+                                                          * dims: the knob turns and nothing leaves (gesture_out.c) */
+        uint32_t bank = pots_bank(cur_page()), ch = go_channel();
+        for (c = 0; c < 4u; c++) {
+            char lab[6];
+            pots_label(lab, bank, c);
+            fmt_int(val, (int32_t)(GO_REL_BASE + POTS_IDX(bank, c)));
+            draw_column(c, lab, ch ? val : "OFF", ch ? "CC" : "", ch ? VR_MID : VR_DIM, -1, ICON_NONE);
+        }
         return;
     }
     if (cur_page()->graph == GR_SONG) {                  /* (Skiff phase 5) ENTRY PATTERN REPS SONG (ui_input.c song_knob):

@@ -337,6 +337,9 @@ static void go_page(uint32_t graph)               /* the page that draws graph *
     page_entered();
 }
 static void auto_top(void) { go_page(GR_EVENTS); turn(EN_K1, -64); }   /* (U3, R5) AUTOMATION's top row */
+/* (the fork) GLO's family: MIXER and the four buses, and with HYP_LAYOUT the eight POTS banks after them (params.c
+ * PAGES). The pages that step with the GLO button and SELECT, and the n they are counted out of */
+#define GLO_PAGES (5u + (HYP_LAYOUT ? POTS_BANKS : 0u))
 static int steps_are(const track_t *t, uint32_t n)  /* steps 1..16 = PATTERNS[n], 17..64 empty, LEN 16 */
 {
     uint32_t i;
@@ -2226,8 +2229,18 @@ static int test_product_ux(void)
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "REVERB");
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "CHORUS");
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "GLOBAL");
+#if HYP_LAYOUT
+    for (i = 0; i < POTS_BANKS; i++) {                 /* ((the fork) GLO's last pages, after the buses) */
+        char pt[8];
+        press(B_GLO); frames(320);
+        str_cpy(pt, "POTS ", sizeof pt);
+        pt[5] = (char)('1' + i);
+        pt[6] = 0;
+        ok &= str_eq(cur_page()->title, pt);
+    }
+#endif
     press(B_GLO); ok &= cur_page()->graph == GR_TRK;
-    bad += check("(U3) GLO cycles MIXER > DELAY > REVERB > CHORUS > GLOBAL > MIXER", ok);
+    bad += check("(U3) GLO cycles MIXER > DELAY > REVERB > CHORUS > GLOBAL ((the fork) > POTS 1..8) > MIXER", ok);
     go_home(); hold(B_SEQ);
     bad += check("(U2) long SEQ anywhere: the SEQ TOOLS map (a peek), no page", ui.home && !ui.layer);
     ui_power_on(); open_family(FAM_EDIT);
@@ -6506,7 +6519,8 @@ static int test_layer_lock(void)
     ok = str_eq(cur_page()->title, "DELAY") && !ui.lock;
     press(B_GLO); frames(400);
     ok &= str_eq(cur_page()->title, "REVERB") && !ui.lock && !ui.layer;
-    press(B_GLO); frames(400); press(B_GLO); frames(400); press(B_GLO);   /* (CHORUS, GLOBAL, MIXER) */
+    for (i = 2u; i < GLO_PAGES - 1u; i++) { press(B_GLO); frames(400); }   /* (CHORUS, GLOBAL, (the fork) POTS 1..8) */
+    press(B_GLO);                                      /* (round to MIXER, with no gap: the tap a peek follows) */
     btn_down(B_GLO); frames(500);
     ok &= ui.layer == LAYER_GLO && !ui.lock;
     btn_up(B_GLO); frame();
@@ -8496,6 +8510,137 @@ static int test_gesture_resync(void)
     return bad;
 }
 
+#if HYP_LAYOUT
+/* (the fork) GLO > POTS 1..8: four assignable pots a bank, each KNOB a relative CC on GESTURE OUT's channel
+ * (docs/GESTURE_OUT.md "POTS"; params.c PAGES, ui_input.c edit_param, gesture_out.c go_rel). The banks are GLO's
+ * pages after GLOBAL, so GLO and SELECT reach them with no key and no combo of their own */
+static int test_pots(void)
+{
+    int bad = 0, ok;
+    uint32_t mo, i, k;
+    char ti[20];
+    ui_power_on();
+    ui_prefs = PREF_BPM_LOCK;                            /* (SELECT turns pages, not the tempo) */
+    press(B_GLO); frame();
+    ok = cur_page()->graph == GR_TRK;                    /* GLO opens the MIXER, as it always did */
+    turn(EN_SELECT, 5);                                  /* through the four buses onto the first bank */
+    ok &= str_eq(cur_page()->title, "POTS 1") && cur_page()->fam == FAM_GLO && POTS_PAGE(cur_page()) &&
+          pots_bank(cur_page()) == 0u;
+    page_title(ti);
+    ok &= str_eq(ti, "POTS 1 6/13");                     /* counted in GLO's family, the n/m DESIGN.md rule 2 asks for */
+    turn(EN_SELECT, 7);
+    ok &= str_eq(cur_page()->title, "POTS 8") && pots_bank(cur_page()) == POTS_BANKS - 1u;
+    turn(EN_SELECT, 1);
+    ok &= str_eq(cur_page()->title, "POTS 8");           /* the last page: no wrap, as any family's end */
+    turn(EN_SELECT, -12);
+    ok &= cur_page()->graph == GR_TRK;                   /* and all the way back to the MIXER */
+    bad += check("(the fork) POTS: eight banks after GLO's buses, GLO then SELECT walks to them, counted 6/13 .. 13/13",
+                 ok);
+
+    /* the button steps them too, and its LED is GLO's: nothing new lights, nothing new is pressed */
+    ui_power_on();
+    go_title("POTS 5"); frame();
+    for (i = 0; i < 41u; i++)                            /* (the stub key map has no LEDs: test_breath's own) */
+        led_pos[i] = (uint8_t)((i / 4u) << 3 | (1u + i % 4u));
+    ui_leds();
+    ok = cur_page()->fam == FAM_GLO && FAM_BTN[cur_page()->fam] == B_GLO &&
+         led_of(fm1_led, panel.btn[B_GLO]) && !led_of(fm1_led, panel.btn[B_FX]) &&
+         led_of(fm1_led_dim, panel.btn[B_FX]);           /* GLO lit, the idle buttons on the glow (DESIGN.md LEDs) */
+    bad += check("  a POTS bank lights GLO, the family's own button (no button of its own)", ok);
+
+    /* KNOB k on bank b sends CC 64 + b * 4 + k, relative, two's complement */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    go_title("POTS 4"); frame();                         /* bank 3: KNOB 2 is CC 64 + 12 + 1 = 77 */
+    mo = mo_w;
+    turn(EN_K2, 1);
+    ok = mo_w == mo + 1u && go_cc_at(mo, 77u, 1u);
+    mo = mo_w;
+    turn(EN_K2, -1);
+    ok &= mo_w == mo + 1u && go_cc_at(mo, 77u, 127u);    /* one detent left: -1 as two's complement */
+    mo = mo_w;
+    turn(EN_K2, -3);
+    ok &= mo_w == mo + 1u && go_cc_at(mo, 77u, 125u);
+    bad += check("  POTS 4 KNOB 2 is CC 77: a detent right 1, a detent left 127, three left 125", ok);
+
+    /* the whole range: bank 1 KNOB 1 is 64, bank 8 KNOB 4 is 95, and every pot between is its own CC */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    ok = 1;
+    for (i = 0; i < POTS_BANKS; i++) {
+        char pt[8];
+        str_cpy(pt, "POTS ", sizeof pt);
+        pt[5] = (char)('1' + i);
+        pt[6] = 0;
+        go_title(pt); frame();
+        for (k = 0; k < 4u; k++) {
+            mo = mo_w;
+            turn(EN_K1 + k, 1);
+            ok &= mo_w == mo + 1u && go_cc_at(mo, GO_REL_BASE + i * 4u + k, 1u);
+        }
+    }
+    ok &= GO_REL_BASE == 64u && GO_REL_BASE + POTS_BANKS * 4u - 1u == 95u;
+    bad += check("  the 32 pots are CC 64..95, bank by bank, four a bank, and nothing of them touches 20-63", ok);
+
+    /* one pass, one CC: panel_enc hands over a pass' detents summed, so a fast turn is one message, not seven */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    go_title("POTS 1"); frame();
+    mo = mo_w;
+    turn(EN_K1, 7);
+    ok = mo_w == mo + 1u && go_cc_at(mo, 64u, 7u);
+    mo = mo_w;                                           /* and nothing is deduped: the same turn again sends again */
+    turn(EN_K1, 7);
+    ok &= mo_w == mo + 1u && go_cc_at(mo, 64u, 7u);
+    mo = mo_w;                                           /* a still knob says nothing at all */
+    frames(160);
+    ok &= mo_w == mo;
+    bad += check("  a pass' detents go out as one CC, the same turn again sends again (no dedup), a still knob none",
+                 ok);
+
+    /* GESTURE OUT OFF: the pots fall silent, as the contract's own ids do */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    menu_put(MI_GESTURE, 0);
+    go_title("POTS 2"); frame();
+    mo = mo_w;
+    turn(EN_K3, 4);
+    ok = !go_channel() && mo_w == mo;
+    menu_put(MI_GESTURE, 5);                             /* back on an explicit channel: it sends there */
+    frame();
+    mo = mo_w;
+    turn(EN_K3, 4);
+    ok &= mo_w == mo + 1u && go_cc_at(mo, 70u, 4u) && ((midi_out_q[mo % MQO] >> 8) & 0xFFu) == 0xB4u;
+    bad += check("  GESTURE OUT OFF silences the pots; CH 5 sends them on status 0xB4 (POTS 2 KNOB 3 is CC 70)", ok);
+
+    /* a POTS bank sets nothing: no parameter of the track or the unit moves, and no other page sends a pot's CC */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    go_title("POTS 6"); frame();
+    {
+        int16_t p[P_COUNT];
+        int16_t bpm = song.g[G_BPM];
+        for (i = 0; i < P_COUNT; i++)
+            p[i] = TSEL->p[i];
+        for (k = 0; k < 4u; k++)
+            turn(EN_K1 + k, 3);
+        ok = song.g[G_BPM] == bpm;
+        for (i = 0; i < P_COUNT; i++)
+            ok &= TSEL->p[i] == p[i];
+    }
+    go_title("GLOBAL"); frame();                         /* the page beside them: its knobs are the unit's, no CC out */
+    mo = mo_w;
+    for (k = 0; k < 4u; k++)
+        turn(EN_K1 + k, 3);
+    for (i = mo; i < mo_w; i++)
+        ok &= !((midi_out_q[i % MQO] & 0xFFu) == 0x0Bu &&
+                ((midi_out_q[i % MQO] >> 16) & 0xFFu) - GO_REL_BASE < POTS_BANKS * 4u);
+    bad += check("  a POTS knob sets nothing it shows; GLO > GLOBAL's knobs send no pot CC", ok);
+    ui_power_on();
+    return bad;
+}
+#endif
+
 /* (2.5) MENU > CONTROL > KEEP SENDS (after RETURN; OFF the default; bit 5 of the settings' MIDI byte): ON, a sound load
  * keeps the track's CHORUS DELAY REVERB sends as it keeps LEVEL (params.c param_kept, the one rule of every load);
  * OFF, a sound brings its own */
@@ -8997,10 +9142,11 @@ static int test_u3(void)
     ui_power_on();                                      /* N6: GLO's count */
     press(B_GLO); frame();
     page_title(ti);
-    ok = str_eq(ti, "MIXER 1/5");
+    ok = str_eq(ti, HYP_LAYOUT ? "MIXER 1/13" : "MIXER 1/5");
     press(B_GLO); frame();
     page_title(ti);
-    bad += check("U3 N6: GLO's pages counted as one: MIXER 1/5, DELAY 2/5", ok && str_eq(ti, "DELAY 2/5"));
+    bad += check("U3 N6: GLO's pages counted as one: MIXER 1/5, DELAY 2/5 ((the fork) of 13, the POTS banks with them)",
+                 ok && str_eq(ti, HYP_LAYOUT ? "DELAY 2/13" : "DELAY 2/5"));
     ui_power_on();                                      /* R8: the unit's TUNE */
     song.g[G_TUNE] = 7;
     project_save(1);
@@ -10627,6 +10773,7 @@ int main(void)
     bad += test_layer_knob_race();
 #if HYP_LAYOUT
     bad += test_hyp_map();
+    bad += test_pots();
 #endif
     bad += test_fx_latch();
     bad += test_layer_lock();

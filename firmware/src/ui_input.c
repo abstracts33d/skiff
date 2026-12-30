@@ -1498,6 +1498,8 @@ static void song_knob(uint32_t slot, int32_t steps)
     }
 }
 
+_Static_assert(POTS_BANKS * 4u == GO_REL_N, "a relative pot per POTS card");   /* (the fork) params.c and gesture_out.h
+                                                                               * must agree on how many pots there are */
 static void edit_param(uint32_t slot, int32_t steps)
 {
     int16_t *vp;
@@ -1515,6 +1517,14 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_SONG) {                           /* (Skiff phase 5) SONG */
         song_knob(slot, steps);
+        return;
+    }
+    if (POTS_PAGE(pg)) {                                  /* (the fork) a POTS bank: the knob sends, it sets nothing.
+                                                           * The detents go out raw, with no accel(): a relative CC is
+                                                           * the knob's own clicks and the host scales them. One
+                                                           * panel_enc read a pass means a fast turn's detents arrive
+                                                           * summed and leave as one CC */
+        go_rel(POTS_IDX(pots_bank(pg), slot), steps);
         return;
     }
     if (sheet_of(pg->graph)) {                            /* (Skiff phase 7, 8; FM6 LAB) a sheet: its window (SHEETS) */
@@ -2677,8 +2687,9 @@ static void ui_input(void)
         }
         if (ui.home || pg->scope == SC_STEP || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
             ((pg->graph == GR_USER || pg->graph == GR_BANK || pg->graph == GR_MOD) && k == 0u)
-            || (pg->graph == GR_SLICES && k < 2u) || pg->graph == GR_SONG || sheet_of(pg->graph)) {   /* (not an empty
-                                                         * column; (Skiff) SONG's four; a sheet's four) */
+            || (pg->graph == GR_SLICES && k < 2u) || pg->graph == GR_SONG || sheet_of(pg->graph)
+            || POTS_PAGE(pg)) {                        /* (not an empty column; (Skiff) SONG's four; a sheet's four;
+                                                         * (the fork) a POTS bank's four, so a pot that sent says so) */
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
