@@ -60,16 +60,15 @@ The script creates two named cursors so they can be pinned in the GUI and stop f
 | `Perf FX` | FM1 Perf FX | the first device of your performance FX chain |
 | `Perf drum` | FM1 Perf drum | the drum machine whose pads the lane mutes should hit |
 
-Pinning:
+Pinning is done from the script's own settings (Bitwig offers no reliable pin UI for a script's cursors). Settings >
+Controllers > FM1 Perf > Pinning has three buttons:
 
-1. Select the track that holds the chain. The cursor follows the selection until pinned.
-2. Open the Controller panel's device view for `FM1 Perf` (the controller's device section in the Devices panel, or the
-   device's header in the Device panel).
-3. Click the pin icon on `Perf FX`, then select the drum track and pin `Perf drum`.
-4. Pinned cursors stay put across track selection, which is the point: the gestures keep hitting the performance
-   chain while you work on other tracks.
+1. Select the FX chain device in the device panel, press **Pin FX**. A popup confirms.
+2. Select the drum machine, press **Pin drum**. A popup confirms.
+3. **Unpin both** frees the cursors to follow the selection again.
 
-Both cursors still work unpinned, they just follow whatever track is selected.
+Pinned cursors stay put across track selection: the gestures keep hitting the performance chain while you work on
+other tracks. Both cursors still work unpinned, they just follow whatever device is selected.
 
 ## The FX chain's remote pages
 

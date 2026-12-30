@@ -106,6 +106,7 @@ var useRemotePages = true;      // false routes the three blocks to user control
 var tracks = [];
 var padMutes = null;
 var userControls = null;
+var pinnables = { fx: [], drum: [] };   // cursor track + device per pin button
 var warned = {};
 
 function warnOnce(message) {
@@ -150,6 +151,27 @@ function initPreferences() {
   for (var i = 0; i < BLOCKS.length; i++) {
     bindPageSetting(prefs, BLOCKS[i]);
   }
+
+  // The host offers no reliable UI to pin a script's cursors, so the script does it.
+  // Both cursors follow the selection, so each gets its own button: select the FX
+  // chain, press Pin FX; select the drum device, press Pin drum. Unpin frees both.
+  prefs.getSignalSetting("Pin Perf FX to the selected device", "Pinning", "Pin FX").addSignalObserver(function () {
+    setPinned(pinnables.fx, "Perf FX pinned", true);
+  });
+  prefs.getSignalSetting("Pin Perf drum to the selected device", "Pinning", "Pin drum").addSignalObserver(function () {
+    setPinned(pinnables.drum, "Perf drum pinned", true);
+  });
+  prefs.getSignalSetting("Follow the selection again", "Pinning", "Unpin both").addSignalObserver(function () {
+    setPinned(pinnables.fx.concat(pinnables.drum), "cursors following the selection", false);
+  });
+}
+
+function setPinned(list, note, on) {
+  for (var i = 0; i < list.length; i++) {
+    list[i].isPinned().set(on);
+  }
+  host.showPopupNotification("FM1 Perf: " + note);
+  host.println("FM1 Perf: " + note);
 }
 
 function bindPageSetting(prefs, block) {
@@ -184,6 +206,9 @@ function makeTrackTarget(track) {
 function initFxDevice() {
   var fxTrack = host.createCursorTrack("FM1_PERF_FX_TRACK", "FM1 Perf FX", 0, 0, true);
   var device = fxTrack.createCursorDevice("FM1_PERF_FX", "Perf FX", 0, CursorDeviceFollowMode.FIRST_DEVICE);
+  fxTrack.isPinned().markInterested();
+  device.isPinned().markInterested();
+  pinnables.fx.push(fxTrack, device);
 
   for (var i = 0; i < BLOCKS.length; i++) {
     initBlockPage(device, BLOCKS[i]);
@@ -224,6 +249,9 @@ function applyPageIndex(block) {
 function initDrumDevice() {
   var drumTrack = host.createCursorTrack("FM1_PERF_DRUM_TRACK", "FM1 Perf drum", 0, 0, true);
   var device = drumTrack.createCursorDevice("FM1_PERF_DRUM", "Perf drum", 0, CursorDeviceFollowMode.FIRST_INSTRUMENT);
+  drumTrack.isPinned().markInterested();
+  device.isPinned().markInterested();
+  pinnables.drum.push(drumTrack, device);
   try {
     var pads = device.createDrumPadBank(PAD_COUNT);
     var mutes = [];
