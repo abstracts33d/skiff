@@ -66,6 +66,8 @@ OFF only silences the CC out; the gesture itself still acts (a mute still mutes)
 
 `HYP_LAYOUT=1` adds eight pages, POTS 1 to POTS 8, after GLO's buses (`firmware/src/params.c` `PAGES`): press GLO and
 turn SELECT, or tap GLO past GLOBAL. Each page gives KNOB 1-4 to four assignable pots that send and set nothing.
+The pages cost the build its last slack: a HYP build is made with `FELUCCA_CAST=0` (`BUILDING.md`), trading the
+Skiff Editor's Screen tab for the room, as `--console` builds do.
 
 CC = 64 + page * 4 + knob, with the page 0-7 and the knob 0-3, so the 32 pots are CC 64-95: POTS 1's knobs are 64-67,
 POTS 4's KNOB 2 is 77, POTS 8's KNOB 4 is 95. They sit above the contract's ids (20-63) and below the channel-mode
