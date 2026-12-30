@@ -41,6 +41,7 @@ In the controller's panel (Settings > Controllers > FM1 Perf):
 |---|---|---|---|
 | Gesture channel | Gesture | 14 | the channel the contract's CCs arrive on, `OFF` or 1-16 |
 | Pot sweep | Pots | 128 detents | how many POTS detents a full sweep of the target takes, 64/128/256 |
+| Pot acceleration | Pots | Medium | gain on fast turns: Off, Gentle, Medium, Strong |
 | FX routing | Perf FX | Remote pages | `Remote pages` binds the FX blocks to the pinned device, `User controls` routes them to 22 user controls you map once |
 | FX switches A (CC 20-27) | Perf FX | 1 | which remote page of the pinned device block A uses |
 | FX switches B (CC 34-39) | Perf FX | 2 | same, block B |
@@ -215,8 +216,10 @@ Bank 8 (CC 92-95) is the automap: its four knobs always drive remotes 1-4 of wha
 on whatever remote page that device shows. Select a device, open POTS 8, turn. Nothing to map, and it follows the
 selection even while the Perf FX and drum cursors stay pinned.
 
-`Pot sweep` scales the feel: a full sweep of the target takes 64, 128 or 256 detents. The firmware sends plain
-detents with no acceleration, so this is the speed lever.
+Two preferences make the feel. `Pot sweep` is the base resolution: a full sweep of the target takes 64, 128 or 256
+detents. `Pot acceleration` multiplies fast turns (CCs arriving close together): a slow turn keeps single-detent
+precision, a flick crosses the whole range in under a physical turn. The firmware sends plain detents with no
+acceleration of its own, so the feel lives entirely here.
 
 ## Spare knobs (T6)
 

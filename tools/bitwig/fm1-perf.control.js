@@ -129,6 +129,18 @@ var pinnables = { fx: [], drum: [] };   // cursor track + device per pin button
 var spareKnobs = false;                 // true: T6's mixer CCs go to the Spare user controls
 var followParams = null;                // POTS bank 8's targets: selected device, selected page, remotes 1-4
 var potResolution = 128;                // detents for a full sweep of a pot target
+var potAccel = null;                    // acceleration curve: [ms, gain] rows, fastest first; null = off
+var potLastMs = [];                     // per pot: when its last detent arrived, for the accel's speed estimate
+
+// The firmware sends raw detents with no acceleration (docs/GESTURE_OUT.md: "the host scales them"), so the feel is
+// made here. The gain rises with turn speed: consecutive CCs closer than a row's ms get that row's gain. Slow turns
+// stay at 1 detent of resolution; a flick crosses the range in under a physical turn.
+var POT_ACCEL_CURVES = {
+  "Off": null,
+  "Gentle": [[15, 3], [40, 2]],
+  "Medium": [[15, 6], [40, 3], [90, 1.5]],
+  "Strong": [[15, 12], [40, 6], [90, 2]]
+};
 var warned = {};
 
 function warnOnce(message) {
@@ -176,6 +188,12 @@ function initPreferences() {
   potRes.addValueObserver(function (value) {
     potResolution = parseInt(value, 10);
     host.println("FM1 Perf: pot sweep " + value);
+  });
+
+  var accel = prefs.getEnumSetting("Pot acceleration", "Pots", ["Off", "Gentle", "Medium", "Strong"], "Medium");
+  accel.addValueObserver(function (value) {
+    potAccel = POT_ACCEL_CURVES[value];
+    host.println("FM1 Perf: pot acceleration " + value);
   });
 
   var routing = prefs.getEnumSetting("FX routing", "Perf FX", ["Remote pages", "User controls"], "Remote pages");
@@ -468,11 +486,29 @@ function onPotCc(index, value) {
     return;
   }
   var delta = value < 64 ? value : value - 128;
+  delta *= accelGain(index);
   if (index >= (POT_BANKS - 1) * POT_KNOBS) {
     followParams[index - (POT_BANKS - 1) * POT_KNOBS].inc(delta, potResolution);
     return;
   }
   userControls.getControl(POT_FIRST_UC + index).inc(delta, potResolution);
+}
+
+// Speed is the gap between this pot's CCs: the firmware already sums a pass'
+// detents into one CC, so close-together CCs mean a genuinely fast turn.
+function accelGain(index) {
+  var now = Date.now();
+  var dt = now - (potLastMs[index] || 0);
+  potLastMs[index] = now;
+  if (potAccel === null) {
+    return 1;
+  }
+  for (var i = 0; i < potAccel.length; i++) {
+    if (dt < potAccel[i][0]) {
+      return potAccel[i][1];
+    }
+  }
+  return 1;
 }
 
 function setPadMute(index, on) {
