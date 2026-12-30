@@ -41,6 +41,11 @@ int main(void)
     test_ch = 0;
     go_switch(GO_FILL, 1);
     assert(cap_n == 5);
+
+    /* the channel read once per call reaches the emit: a change shows up on the next event */
+    test_ch = 5;
+    go_switch(GO_TAPESTOP, 1);
+    assert(cap_n == 6 && cap_ch[5] == 5 && cap_cc[5] == 27);
     test_ch = 14;
 
     /* contract spot checks: fill 40, solo6 46, scene 55, lane4 59 */

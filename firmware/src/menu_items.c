@@ -218,8 +218,8 @@ static uint32_t menu_get(uint32_t row)
     case MI_NOTES: return 2u - notes_out();            /* ((2.2) OFF KEYS ALL: stored ALL 0, KEYS 1, OFF 2) */
     case MI_AUTOCH: return mset_ch(AUTO_BYTE & 31u);
     case MI_REMOTE: return mset_ch(CPU2_BYTE >> 3);
-    case MI_GESTURE: return GO_CH_BYTE == 0u ? 14u : mset_ch(GO_CH_BYTE);   /* (Skiff fork) gesture_out.c's own decode:
-                                                        * stored 0 (unset) reads CH 14, as a fresh or upgraded unit's */
+    case MI_GESTURE: return go_ch_setting();           /* (Skiff fork) the one decode (gesture_out.c): stored 0
+                                                        * (unset) reads CH 14, as a fresh or upgraded unit's */
     case MI_HINTS: return ui_hints_off != 0;
     case MI_PREVIEW: return PREVIEW_SET ? 1u : 0u;
     case MI_RETURN: return ret_mode();
