@@ -85,7 +85,8 @@ var BLOCKS = [
   }
 ];
 
-var USER_CONTROL_COUNT = 22;
+var USER_CONTROL_COUNT = 27;   // 22 FX fallback controls + 5 spare knobs (track 6's mixer CCs, when assignable)
+var SPARE_FIRST = 22;          // controls 22-26: Spare 1-5
 
 var USER_CONTROL_LABELS = [
   "CC 20 repeat 1/2", "CC 21 repeat 1/4", "CC 22 repeat 1/6", "CC 23 repeat 1/8",
@@ -93,7 +94,9 @@ var USER_CONTROL_LABELS = [
   "CC 34 LPF", "CC 35 HPF", "CC 36 gate 1/16", "CC 37 gate 1/8",
   "CC 38 echo throw", "CC 39 crush",
   "CC 47 macro filter", "CC 48 macro crush", "CC 49 macro throw", "CC 50 macro depth",
-  "CC 51 throw 1", "CC 52 throw 2", "CC 53 throw 3", "CC 54 throw 4"
+  "CC 51 throw 1", "CC 52 throw 2", "CC 53 throw 3", "CC 54 throw 4",
+  "Spare 1 (T6 LEVEL)", "Spare 2 (T6 PAN)", "Spare 3 (T6 send 1)",
+  "Spare 4 (T6 send 2)", "Spare 5 (T6 send 3)"
 ];
 
 var CHANNEL_OFF = "OFF";
@@ -107,6 +110,7 @@ var tracks = [];
 var padMutes = null;
 var userControls = null;
 var pinnables = { fx: [], drum: [] };   // cursor track + device per pin button
+var spareKnobs = false;                 // true: T6's mixer CCs go to the Spare user controls
 var warned = {};
 
 function warnOnce(message) {
@@ -140,6 +144,12 @@ function initPreferences() {
   channel.addValueObserver(function (value) {
     gestureChannel = value === CHANNEL_OFF ? -1 : parseInt(value, 10) - 1;
     host.println("FM1 Perf: gesture channel " + value);
+  });
+
+  var spare = prefs.getEnumSetting("T6 knobs", "Gesture", ["Track 6 mixer", "Assignable"], "Track 6 mixer");
+  spare.addValueObserver(function (value) {
+    spareKnobs = value === "Assignable";
+    host.println("FM1 Perf: T6 knobs " + value);
   });
 
   var routing = prefs.getEnumSetting("FX routing", "Perf FX", ["Remote pages", "User controls"], "Remote pages");
@@ -353,6 +363,16 @@ function onGestureCc(cc, value) {
 }
 
 function onMixerCc(trackIndex, cc, value) {
+  // Track 6's five knobs become freely mappable user controls when the preference
+  // says so: the spare track's mixer page turns into an assignable pot bank.
+  if (spareKnobs && trackIndex === TRACK_COUNT - 1) {
+    var slot = cc === CC_VOLUME ? 0 : cc === CC_PAN ? 1 :
+               cc === CC_SEND[0] ? 2 : cc === CC_SEND[1] ? 3 : cc === CC_SEND[2] ? 4 : -1;
+    if (slot >= 0) {
+      userControls.getControl(SPARE_FIRST + slot).set(value, 128);
+    }
+    return;
+  }
   var track = tracks[trackIndex];
   if (cc === CC_VOLUME) {
     track.volume.set(value, 128);

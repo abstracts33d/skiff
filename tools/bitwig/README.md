@@ -195,3 +195,11 @@ Both are cosmetic, not behavioural.
 
 The CC dispatch itself (channel routing, every CC in the table, the user control fallback, the channel setting
 change, `OFF`, and the note input masks) was exercised against a stub host, and the file passes `node --check`.
+
+## Spare knobs (T6)
+
+With the preference `T6 knobs = Assignable` (Gesture category), track 6's five MIXER-page knobs stop driving its
+mixer and become five always-active user controls, `Spare 1 (T6 LEVEL)` to `Spare 5 (T6 send 3)`. Map any Bitwig
+parameter to one by right-clicking it, Learn controller assignment, and turning the knob (device: select T6,
+GLO MIXER page). Absolute knobs that stay where you leave them - crossfaders, looper feedback, anything. Track 6's
+real mixer is then reachable only from Bitwig; flip the preference back any time.
