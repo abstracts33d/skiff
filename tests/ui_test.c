@@ -8443,10 +8443,33 @@ static int test_gesture_channel(void)
     return bad;
 }
 
+/* menu_items.c menu_put's MI_GESTURE: OFF -> a channel resyncs too, same reasoning as a host reconnecting. The OFF
+ * guard (gesture_out.c, id >= GO_N || !ch) returns before any go_state write, so an id that never changed while OFF
+ * stays deduped against its last real send and would not resend on its own; only an id that did change while OFF
+ * would (the guard's early return, not a dirty resync). menu_put calls go_resync directly on the OFF -> channel
+ * transition (main-loop context, no flag needed) so turning the channel back on always gets every id */
+static int test_gesture_off_resync(void)
+{
+    int bad = 0, ok;
+    uint32_t mo;
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    frame();                                            /* settle: the power-on state dumped once, out of the way */
+    menu_put(MI_GESTURE, 0);                            /* OFF: nothing needs to change meanwhile */
+    mo = mo_w;
+    menu_put(MI_GESTURE, 5);                            /* OFF -> CH 5: go_resync inside menu_put, at once */
+    frame();                                            /* the next poll: every id resends, not just whichever one */
+    ok = mo_w >= mo + (GO_N - 1u);                       /* might have changed while OFF (GO_SCENE: none until a scene
+                                                          * is recalled or stored, so N - 1 at least, not N) */
+    bad += check("MENU > MIDI > GESTURE OUT: OFF -> a channel resyncs the full gesture state, not just whatever "
+                 "changed while OFF", ok);
+    return bad;
+}
+
 /* usb.c's SET_CONFIGURATION (the host just connected): mo_put's !usb.config path reports success without queuing
  * (usb.c, B1), so a gesture that changed while no host was there commits go_state with nothing actually sent; the
- * reconnecting host would never learn T2 is muted until the key is touched again. go_resync_req (set at the
- * usb.config rising edge; simulated here, no SIE in this harness) must zero go_state first, so the next poll resends
+ * reconnecting host would never learn T2 is muted until the key is touched again. go_resync_req (set on
+ * SET_CONFIGURATION; simulated here, no SIE in this harness) must zero go_state first, so the next poll resends
  * everything, the stale mute included */
 static int test_gesture_resync(void)
 {
@@ -8461,14 +8484,14 @@ static int test_gesture_resync(void)
     frame();                                            /* go_switch commits go_state though mo_put dropped it: the
                                                           * bug this fixes */
     mo = mo_w;
-    usb.config = 1; mo_r = mo_w; go_resync_req = 1;     /* the host reconnects (usb.c's rising edge) */
+    usb.config = 1; mo_r = mo_w; go_resync_req = 1;     /* the host reconnects (SET_CONFIGURATION) */
     frame();                                            /* the next poll: go_resync zeroes go_state first (ui_layer.c
                                                           * layer_keys), so every id resends */
     found_mute = 0;
     for (i = mo; i < mo_w; i++)
         found_mute |= (uint32_t)go_cc_at(i, GO_CC_BASE + GO_MUTE2, 127u);
-    ok = mo_w > mo + 1u && found_mute;                  /* more than the one changed id, T2's MUTE (127) among them */
-    bad += check("MENU > MIDI > GESTURE OUT: a host reconnecting (usb.config's rising edge) gets the full gesture "
+    ok = mo_w >= mo + (GO_N - 1u) && found_mute;         /* every id (bar maybe GO_SCENE), T2's MUTE (127) among them */
+    bad += check("MENU > MIDI > GESTURE OUT: a host reconnecting (SET_CONFIGURATION) gets the full gesture "
                  "state again, a mute set while disconnected included", ok);
     return bad;
 }
@@ -10649,6 +10672,7 @@ int main(void)
     bad += test_way_back_2a();
     bad += test_keep_sends();
     bad += test_gesture_channel();
+    bad += test_gesture_off_resync();
     bad += test_gesture_resync();
     bad += test_u1();
     bad += test_u2();

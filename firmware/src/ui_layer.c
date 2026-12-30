@@ -723,7 +723,7 @@ static void layer_keys(uint32_t keys)
 {
     uint32_t k, l = layer_open() ? layer_open() : ui.layer, s = 0;
     if (go_resync_req) {                                /* usb.c: the gesture CC contract's channel just got a fresh
-                                                          * host (the usb.config rising edge) - clear the dedup state
+                                                          * host (on SET_CONFIGURATION) - clear the dedup state
                                                           * before this pass's own go_switch/go_value calls below, so
                                                           * every id resends once, in this one pass */
         go_resync_req = 0;

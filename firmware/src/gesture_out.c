@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Gesture CC out: the CC contract, its emission semantics and the resync behavior - docs/GESTURE_OUT.md */
+/* Gesture CC out: the CC contract, its emission semantics and the resync behaviour - docs/GESTURE_OUT.md */
 #include "gesture_out.h"
-#include <string.h>
 
 #ifdef GO_TEST
 #define GO_SECTION
@@ -40,7 +39,12 @@ static int go_emit(uint32_t ch, uint32_t cc, uint32_t v)
  * one array, since an id is a switch or a value, never both */
 static uint8_t go_state[GO_N] GO_SECTION;
 
-void go_resync(void) { memset(go_state, 0, sizeof(go_state)); }
+void go_resync(void)
+{
+    uint32_t i;                                     /* the tree is freestanding (libc.c): no <string.h>, a plain loop */
+    for (i = 0; i < GO_N; i++)
+        go_state[i] = 0;
+}
 
 void go_switch(uint32_t id, uint32_t on)
 {

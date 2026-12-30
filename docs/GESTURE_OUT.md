@@ -2,8 +2,9 @@
 
 MENU › MIDI › GESTURE OUT (`firmware/src/gesture_out.c`/`.h`) sends the FX layer's effects, the six tracks' MUTE and
 SOLO, FILL, the drum lanes, PERFORM's throws and the current scene as MIDI CC, each a fixed id on one dedicated
-channel. OFF (default off) or CH 1-16, CH 14 by default; a byte of 0 in storage reads as CH 14 (a fresh unit or one
-upgraded from a record that never had this setting), 17 or anything past 16 is OFF.
+channel. CH 14 out of the box (a byte of 0 in storage, unset: a fresh unit or one upgraded from a record that never
+had this setting, reads as CH 14); set OFF to silence it, or CH 1-16 explicit (17 or anything past 16 in storage is
+OFF, same as the menu's own OFF).
 
 ## The CC contract
 
@@ -48,14 +49,16 @@ never left the device.
 
 **Full-state resync.** Two cases get the whole contract resent, not just what changes after them:
 
-- **A host connects** (`usb.c`'s `usb.config` rising edge, SET_CONFIGURATION: a cold boot, a replug, a host waking
-  up, a DAW restarting): `go_resync_req` is set from that ISR context and consumed at the top of the next
-  `layer_keys` pass, which zeroes `go_state` so every id looks unsent and resends. Needed because `mo_put` reports
-  success even while no host is configured (the packet is silently dropped), so a gesture that happened with nobody
-  listening would otherwise commit as sent and never reach the host that connects afterward.
-- **The channel goes from OFF to CH n:** the OFF guard returns before any `go_state` write, so nothing was ever
-  marked sent while OFF; turning the channel back on resends everything on the next pass with no separate resync
-  needed.
+- **A host connects** (`usb.c`'s SET_CONFIGURATION: a cold boot, a replug, a host waking up, a DAW restarting):
+  `go_resync_req` is set from that ISR context and consumed at the top of the next `layer_keys` pass, which zeroes
+  `go_state` so every id looks unsent and resends. Needed because `mo_put` reports success even while no host is
+  configured (the packet is silently dropped), so a gesture that happened with nobody listening would otherwise
+  commit as sent and never reach the host that connects afterward. SET_CONFIGURATION re-issued while already
+  configured just re-arms it: one more full dump, harmless.
+- **The channel goes from OFF to CH n:** the OFF guard returns before any `go_state` write, so an id that never
+  changed while OFF stays deduped against its last real send and would not resend on its own; `menu_items.c`'s
+  `menu_put` calls `go_resync` directly on this transition (main-loop context, no flag needed) so the newly-listening
+  channel gets every id, not only the ones that happened to change while OFF.
 
 OFF only silences the CC out; the gesture itself still acts (a mute still mutes).
 

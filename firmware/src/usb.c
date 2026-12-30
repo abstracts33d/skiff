@@ -26,8 +26,8 @@
 #ifndef FELUCCA_LOADER
 #include "gesture_out.h"      /* go_resync_req: a fresh host gets the gesture CC contract's full dump too (the
                                 * loader build never compiles gesture_out.c) */
-volatile uint8_t go_resync_req;   /* set on the usb.config rising edge, below; defined here (not gesture_out.c) so a
-                                    * build without it (hostsim's DSP-only render) still links */
+volatile uint8_t go_resync_req;   /* set on SET_CONFIGURATION, below; defined here (not gesture_out.c) so a build
+                                    * without it (hostsim's DSP-only render) still links */
 #endif
 #ifndef FELUCCA_CDC
 #define FELUCCA_CDC 0

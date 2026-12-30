@@ -354,8 +354,15 @@ static void menu_put(uint32_t row, uint32_t v)
     case MI_NOTES: MIDI_BYTE = (uint8_t)((MIDI_BYTE & ~3u) | (2u - v % 3u)); break;   /* ((2.2) OFF KEYS ALL: 2 1 0) */
     case MI_AUTOCH: AUTO_BYTE = (uint8_t)((AUTO_BYTE & ~31u) | v); break;
     case MI_REMOTE: CPU2_BYTE = (uint8_t)((CPU2_BYTE & 7u) | v << 3); break;
-    case MI_GESTURE: GO_CH_BYTE = (uint8_t)(v == 0u ? 17u : v); break;   /* (Skiff fork) OFF stores 17, an explicit
-                                                        * marker distinct from 0 (unset -> CH 14); CH n stores n */
+    case MI_GESTURE: {
+        uint32_t was_off = !go_channel();               /* before the write: the decode, 0 off else 1..16 */
+        GO_CH_BYTE = (uint8_t)(v == 0u ? 17u : v);       /* OFF stores 17, an explicit marker distinct from 0
+                                                          * (unset -> CH 14); CH n stores n */
+        if (was_off && v)
+            go_resync();                                 /* OFF -> a channel: the full gesture state again (main
+                                                          * loop context: menu_put is ui_input's, not an ISR) */
+        break;
+    }
     case MI_TUNE: song.g[G_TUNE] = (int16_t)((int32_t)v - 50); break;
     case MI_SYNC: case MI_PPQN: case MI_SYNCINV:       /* (the ISR reads it at its next block: sync_out.c) */
         ui_sync = (uint8_t)((row == MI_SYNCINV ? v : sync_get(MI_SYNCINV)) << 7 | (row == MI_SYNC ? v : sync_get(MI_SYNC)) << 5 |

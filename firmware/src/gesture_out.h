@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-/* Gesture ids: contract order. Spec 2026-12-29, CC = GO_CC_BASE + id. */
+/* Gesture ids: contract order, CC = GO_CC_BASE + id - docs/GESTURE_OUT.md has the full table. */
 enum {
     GO_RPT12, GO_RPT14, GO_RPT16R, GO_RPT18, GO_RPT116, GO_RPT132,   /* 0-5  CC 20-25 */
     GO_REVERSE, GO_TAPESTOP,                                          /* 6-7  CC 26-27 */
@@ -30,9 +30,10 @@ uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from sett
 void go_resync(void);                          /* main-loop context only: zero go_state, so the next poll's
                                                  * go_switch/go_value calls see nothing as already sent and resend
                                                  * everything (the full-state dump a fresh host needs) */
-extern volatile uint8_t go_resync_req;          /* usb.c's own (the ISR context that can set it, on the usb.config
-                                                 * rising edge; a build without gesture_out.c, e.g. hostsim's DSP-only
-                                                 * render, still links): the main loop's poll (ui_layer.c layer_keys,
-                                                 * the one pass every gesture id goes through) checks this at the
-                                                 * top, clears it and calls go_resync - an ISR must not zero go_state
-                                                 * itself (main-loop-owned, GO_SECTION) */
+extern volatile uint8_t go_resync_req;          /* usb.c's own (the ISR context that can set it, on SET_CONFIGURATION;
+                                                 * a build without gesture_out.c, e.g. hostsim's DSP-only render,
+                                                 * still links): the main loop's poll (ui_layer.c layer_keys, the one
+                                                 * pass every gesture id goes through) checks this at the top, clears
+                                                 * it and calls go_resync - an ISR must not zero go_state itself
+                                                 * (main-loop-owned, GO_SECTION). Re-issuing SET_CONFIGURATION while
+                                                 * already configured just re-arms it: one more full dump, harmless */

@@ -770,11 +770,11 @@ every setting back as a new unit has it. The web editor's Settings tab reads and
   ALGORITHM, 86 PRESETS, 87 SELECT: relative, as an endless encoder's "two's complement" mode sends (1–63: that many
   clicks right; 127–65: left), as the panel's knobs turn (every page, acceleration, MIDI LEARN). Other messages on that
   channel act as usual
-- **GESTURE OUT** (MIDI): OFF (default) or CH 1–16 (CH 14 the first time it is turned on): on that channel, the FX
-  layer's effects, the six tracks' MUTE and SOLO, FILL, the drum lanes, PERFORM's throws and the scene as CC 20–63,
-  one fixed id each (see MIDI implementation); a switch 127 engaged / 0 released, a value 0–127; sent again only on
-  change, and in full again when a host connects or the channel goes from OFF to a channel. OFF only silences it,
-  the gesture still acts
+- **GESTURE OUT** (MIDI): CH 14 out of the box (stored unset); set it OFF to silence, or CH 1–16 explicit: on that
+  channel, the FX layer's effects, the six tracks' MUTE and SOLO, FILL, the drum lanes, PERFORM's throws and the
+  scene as CC 20–63, one fixed id each (see MIDI implementation); a switch 127 engaged / 0 released, a value 0–127;
+  sent again only on change, and in full again when a host connects or the channel goes from OFF to a channel. OFF
+  only silences it, the gesture still acts
 - **MIDI LEARN** (MIDI, 1.3): OCT+ turns it on and closes the menu. Turn a knob (on HOME, a sound page, the MIXER, the
   GLO layer's levels): the footer says what it picked; send a CC from your controller and it is learned to that
   parameter of that track. Turn the next knob for another; OCT− clears the picked one's CC, OCT+ is done. Up to 10 CCs,
