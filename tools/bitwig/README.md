@@ -136,8 +136,12 @@ If the chain's pages are in another order, change the three page settings instea
 | 47-54 | gesture | pinned FX device, page 3 remotes 1-8 | needs the page layout above |
 | 40 | gesture | fill, printed to the console | not bound |
 | 55 | gesture | scene index, printed to the console | not bound |
-| 64-91 | gesture | POTS banks 1-7, 28 relative user controls `Pot 1.1` to `Pot 7.4` | map once |
-| 92-95 | gesture | POTS bank 8, remotes 1-4 of the selected device's selected remote page | automatic |
+| 64-79 | gesture | POTS banks F1-F4, 16 relative user controls `Pot F1.1` to `Pot F4.4` | map once |
+| 80-87 | gesture | POTS banks A1-A2, remotes 1-8 of the selected device's selected remote page | automatic |
+| 88-95 | gesture | POTS banks A3-A4, remotes 1-8 of the page after it | automatic |
+| 19 | gesture | the device's selected track, selects the matching Bitwig track | automatic |
+| 17 | gesture | SELECT on an AUTO bank, steps the selected device's remote page | automatic |
+| 18 | gesture | PRESETS on a POTS bank, browses the selected device's presets (commit on a ~0.6 s rest) | automatic, to verify |
 
 The six tracks are the first six of the main track bank: top level tracks in project order, effect and master tracks
 excluded. Mute and solo are written as state, never toggled, so the device and Bitwig cannot drift apart. Solo uses
@@ -203,18 +207,20 @@ change, `OFF`, and the note input masks) was exercised against a stub host, and 
 ## POTS banks (HYP_LAYOUT firmware)
 
 The firmware's POTS pages ([docs/GESTURE_OUT.md](../../docs/GESTURE_OUT.md), POTS section) are eight banks of four
-assignable knobs reached on the device via GLO past GLOBAL. They send relative CCs 64-95 on the gesture channel, raw
-encoder detents in two's complement; the script decodes them and moves targets with `inc`, so a pot picks up wherever
-its target sits: no takeover, no jumps.
+assignable knobs, reached with a double tap of GLO (first lands FREE 1, another double tap flips to AUTO 1). They
+send relative CCs 64-95 on the gesture channel, raw encoder detents in two's complement; the script decodes them and
+moves targets with `inc`, so a pot picks up wherever its target sits: no takeover, no jumps.
 
-Banks 1-7 (CC 64-91) land on 28 user controls, `Pot 1.1` to `Pot 7.4` (bank.knob, matching the device's P1.1-P7.4
-cards). Map one by right-clicking the Bitwig parameter, Learn controller assignment, and turning the pot on its POTS
-page. The crossfader rig's macro belongs here: map it to `Pot 1.1` and bank 1 knob 1 is the crossfader from any POTS
-state, for good.
+The FREE banks F1-F4 (CC 64-79) land on 16 user controls, `Pot F1.1` to `Pot F4.4` (bank.knob, matching the device's
+cards). Map one by right-clicking the Bitwig parameter, Learn controller assignment, and turning the pot. The
+crossfader rig's macro belongs here: map it to `Pot F1.1` and it is the crossfader from any state, for good.
 
-Bank 8 (CC 92-95) is the automap: its four knobs always drive remotes 1-4 of whatever device is selected in Bitwig,
-on whatever remote page that device shows. Select a device, open POTS 8, turn. Nothing to map, and it follows the
-selection even while the Perf FX and drum cursors stay pinned.
+The AUTO banks A1-A4 (CC 80-95) are the automap: A1+A2 drive remotes 1-8 of whatever device is selected in Bitwig,
+on its selected remote page; A3+A4 drive the page after it, so two curated pages sit under the hands at once.
+Nothing to map, and it follows the selection even while the Perf FX and drum cursors stay pinned. On an AUTO bank
+the device's SELECT knob steps the remote page (CC 17) and the PRESETS knob browses the device's presets (CC 18,
+committed when the knob rests). CC 19 carries the device's selected track, so ALGORITHM on the unit moves Bitwig's
+selection, the keys' channel and the automap together.
 
 Two preferences make the feel. `Pot sweep` is the base resolution: a full sweep of the target takes 64, 128 or 256
 detents. `Pot acceleration` multiplies fast turns (CCs arriving close together): a slow turn keeps single-detent

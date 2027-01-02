@@ -45,13 +45,20 @@ var CC_SEND = [91, 93, 94];
 
 // POTS, the 8x4 assignable knob banks (HYP_LAYOUT firmware). CC 64-95 on the
 // gesture channel, relative two's complement: 1-63 that many detents right,
-// 127-65 left, one CC per main loop pass with the detents summed. Banks 1-7
-// land on 28 relative user controls; bank 8 is the automap, driving remotes
-// 1-4 of the selected device's selected remote page.
+// 127-65 left, one CC per main loop pass with the detents summed. The F banks
+// (F1-F4, CC 64-79) land on 16 relative user controls; the A banks (A1-A4,
+// CC 80-95) are the automap: A1+A2 drive remotes 1-8 of the selected device's
+// selected remote page, A3+A4 remotes 1-8 of the page after it.
 var CC_POT_FIRST = 64;
 var CC_POT_LAST = 95;
 var POT_BANKS = 8;
 var POT_KNOBS = 4;
+var POT_FREE = 16;        // F1.1..F4.4, then the 16 AUTO pots
+
+// The device-side navigation CCs (ergonomy round, specs/2027-01-02):
+var CC_PAGE_STEP = 17;    // SELECT on an AUTO bank: relative, steps the remote page
+var CC_PRESET_STEP = 18;  // PRESETS on a POTS bank: relative, browses the device's presets
+var CC_TRACK_SEL = 19;    // selected track 0-5, state, in the resync burst
 
 // The three blocks of the contract that land on remote controls. Each block is
 // one contiguous CC run, one remote controls page, and one run of user
@@ -96,8 +103,8 @@ var BLOCKS = [
 ];
 
 var SPARE_FIRST = 22;          // controls 22-26: Spare 1-5 (track 6's mixer CCs, when assignable)
-var POT_FIRST_UC = 27;         // controls 27-54: Pot 1.1 to Pot 7.4 (POTS banks 1-7)
-var USER_CONTROL_COUNT = 55;   // 22 FX fallback + 5 spare + 28 pots
+var POT_FIRST_UC = 27;         // controls 27-42: Pot F1.1 to Pot F4.4 (the free banks)
+var USER_CONTROL_COUNT = 43;   // 22 FX fallback + 5 spare + 16 free pots
 
 var USER_CONTROL_LABELS = [
   "CC 20 repeat 1/2", "CC 21 repeat 1/4", "CC 22 repeat 1/6", "CC 23 repeat 1/8",
@@ -109,9 +116,9 @@ var USER_CONTROL_LABELS = [
   "Spare 1 (T6 LEVEL)", "Spare 2 (T6 PAN)", "Spare 3 (T6 send 1)",
   "Spare 4 (T6 send 2)", "Spare 5 (T6 send 3)"
 ];
-for (var potBank = 1; potBank <= POT_BANKS - 1; potBank++) {
+for (var potBank = 1; potBank <= 4; potBank++) {
   for (var potKnob = 1; potKnob <= POT_KNOBS; potKnob++) {
-    USER_CONTROL_LABELS.push("Pot " + potBank + "." + potKnob);
+    USER_CONTROL_LABELS.push("Pot F" + potBank + "." + potKnob);
   }
 }
 
@@ -127,7 +134,14 @@ var padMutes = null;
 var userControls = null;
 var pinnables = { fx: [], drum: [] };   // cursor track + device per pin button
 var spareKnobs = false;                 // true: T6's mixer CCs go to the Spare user controls
-var followParams = null;                // POTS bank 8's targets: selected device, selected page, remotes 1-4
+var followParams = null;                // AUTO banks A1+A2: selected device, selected page, remotes 1-8
+var auto2Params = null;                 // AUTO banks A3+A4: the page after the selected one, remotes 1-8
+var followPage = null;                  // the selection-following page cursor (CC 17 steps it)
+var auto2Page = null;                   // the +1 page cursor, parked by the observer below
+var followPageCount = -1;
+var browser = null;                     // PopupBrowser state for CC 18
+var browserSteps = 0;                   // detents queued while the browser opens
+var browserCommitAt = 0;                // when the resting knob commits (ms)
 var potResolution = 128;                // detents for a full sweep of a pot target
 var potAccel = null;                    // acceleration curve: [ms, gain] rows, fastest first; null = off
 var potLastMs = [];                     // per pot: when its last detent arrived, for the accel's speed estimate
@@ -245,6 +259,7 @@ function initTrackBank() {
 
 function makeTrackTarget(track) {
   var target = {
+    track: track,
     mute: track.mute(),
     solo: track.solo(),
     volume: track.volume(),
@@ -319,18 +334,115 @@ function initDrumDevice() {
   }
 }
 
-// POTS bank 8, the automap. A third cursor pair that is never pinned: it
-// follows the device selected in the GUI, and the unnamed page cursor follows
-// that device's selected remote page. Bank 8's four knobs always drive remotes
-// 1-4 of whatever the user is looking at.
+// The AUTO surface. A third cursor pair that is never pinned: it follows the
+// device selected in the GUI (and CC 19's track selection moves that), the
+// unnamed page cursor follows that device's selected remote page, and a second
+// named page cursor is parked one page after it, so A1+A2 show the selected
+// page and A3+A4 the next one. CC 17 steps the first; the observer drags the
+// second along.
 function initFollowDevice() {
   var followTrack = host.createCursorTrack("FM1_FOLLOW_TRACK", "FM1 Follow", 0, 0, true);
   var device = followTrack.createCursorDevice("FM1_FOLLOW_DEV", "Follow", 0, CursorDeviceFollowMode.FOLLOW_SELECTION);
-  // VERIFY: the unnamed overload tracks the page selected in the editor.
-  var page = device.createCursorRemoteControlsPage(8);
+  // VERIFY: the unnamed overload tracks the page selected in the editor, and
+  // selecting a track via CC 19 lands this cursor on that track's device. If
+  // it stays put, switch the follow mode to FIRST_DEVICE.
+  followPage = device.createCursorRemoteControlsPage(8);
+  auto2Page = device.createCursorRemoteControlsPage("FM1 A2", 8, "");
   followParams = [];
-  for (var i = 0; i < POT_KNOBS; i++) {
-    followParams.push(page.getParameter(i));
+  auto2Params = [];
+  for (var i = 0; i < 8; i++) {
+    followParams.push(followPage.getParameter(i));
+    auto2Params.push(auto2Page.getParameter(i));
+  }
+  followPage.pageNames().addValueObserver(function (names) {
+    followPageCount = names.length;
+  });
+  // Park A3+A4 one page after the selected one (clamped to the last page).
+  followPage.selectedPageIndex().addValueObserver(function (index) {
+    if (auto2Page === null) {
+      return;
+    }
+    var next = index + 1;
+    if (followPageCount >= 0 && next >= followPageCount) {
+      next = followPageCount - 1;
+    }
+    if (next >= 0) {
+      auto2Page.selectedPageIndex().set(next);
+    }
+  });
+  initBrowser(device);
+}
+
+// CC 18's preset browsing: the PopupBrowser flow the big controller scripts
+// use. First detent opens a replace-device browser on the followed device,
+// detents move the result selection, and the knob resting ~600 ms commits.
+// Every call is guarded: if this host's browser API misbehaves, CC 18 prints
+// once and goes dead, nothing else breaks. VERIFY on the live host.
+function initBrowser(device) {
+  try {
+    browser = {
+      popup: host.createPopupBrowser(),
+      insertion: device.replaceDeviceInsertionPoint(),
+      open: false,
+      dead: false
+    };
+    browser.popup.exists().addValueObserver(function (exists) {
+      browser.open = exists;
+      if (exists && browserSteps !== 0) {
+        browserMove(browserSteps);
+        browserSteps = 0;
+      }
+    });
+    browser.cursor = browser.popup.resultsColumn().createCursorItem();
+  } catch (e) {
+    browser = null;
+    host.println("FM1 Perf: preset browser unavailable, CC 18 print only (" + e + ")");
+  }
+}
+
+function browserMove(steps) {
+  var i;
+  for (i = 0; i < steps; i++) {
+    browser.cursor.selectNext();
+  }
+  for (i = 0; i > steps; i--) {
+    browser.cursor.selectPrevious();
+  }
+}
+
+function onPresetStep(delta) {
+  if (browser === null || browser.dead) {
+    warnOnce("FM1 Perf: CC 18 received, preset browser off");
+    return;
+  }
+  try {
+    if (!browser.open) {
+      browserSteps += delta;
+      browser.insertion.browse();
+    } else {
+      browserMove(delta);
+    }
+    browserCommitAt = Date.now() + 600;
+    host.scheduleTask(browserCommitTick, 620);
+  } catch (e) {
+    browser.dead = true;
+    host.println("FM1 Perf: preset browse failed, CC 18 disabled (" + e + ")");
+  }
+}
+
+function browserCommitTick() {
+  if (browser === null || browser.dead || !browser.open || browserCommitAt === 0) {
+    return;
+  }
+  if (Date.now() < browserCommitAt) {
+    return;                      // a later detent rescheduled its own tick
+  }
+  browserCommitAt = 0;           // one commit per rest, whatever ticks remain
+  try {
+    browser.popup.commit();
+  } catch (e) {
+    browser.dead = true;
+    host.println("FM1 Perf: preset commit failed, CC 18 disabled (" + e + ")");
   }
 }
 
@@ -420,6 +532,24 @@ function onGestureCc(cc, value) {
     onPotCc(cc - CC_POT_FIRST, value);
     return;
   }
+  if (cc === CC_TRACK_SEL) {
+    if (value < TRACK_COUNT) {
+      tracks[value].track.selectInEditor();
+      tracks[value].track.makeVisibleInArranger();
+    }
+    return;
+  }
+  if (cc === CC_PAGE_STEP) {
+    onPageStep(relDelta(value));
+    return;
+  }
+  if (cc === CC_PRESET_STEP) {
+    var d = relDelta(value);
+    if (d !== 0) {
+      onPresetStep(d);
+    }
+    return;
+  }
   var block = blockForCc(cc);
   if (block !== null) {
     writeBlock(block, cc - block.firstCc, value);
@@ -479,19 +609,49 @@ function writeBlock(block, slot, value) {
 // device's own REMOTE input reads. inc() moves the target by delta detents
 // out of potResolution, so the knob picks up wherever the target sits: no
 // takeover, no jumps.
-function onPotCc(index, value) {
-  // 0 and 64 mean no movement in this encoding; the firmware never sends
-  // either, and decoding 64 as -64 would be a wild jump.
+// 0 and 64 mean no movement in this encoding; the firmware never sends
+// either, and decoding 64 as -64 would be a wild jump.
+function relDelta(value) {
   if (value === 0 || value === 64) {
+    return 0;
+  }
+  return value < 64 ? value : value - 128;
+}
+
+function onPotCc(index, value) {
+  var delta = relDelta(value);
+  if (delta === 0) {
     return;
   }
-  var delta = value < 64 ? value : value - 128;
   delta *= accelGain(index);
-  if (index >= (POT_BANKS - 1) * POT_KNOBS) {
-    followParams[index - (POT_BANKS - 1) * POT_KNOBS].inc(delta, potResolution);
+  if (index < POT_FREE) {
+    userControls.getControl(POT_FIRST_UC + index).inc(delta, potResolution);
     return;
   }
-  userControls.getControl(POT_FIRST_UC + index).inc(delta, potResolution);
+  var a = index - POT_FREE;             // 0-7 the selected page, 8-15 the next
+  if (a < 8) {
+    followParams[a].inc(delta, potResolution);
+    return;
+  }
+  auto2Params[a - 8].inc(delta, potResolution);
+}
+
+// CC 17, SELECT on an AUTO bank: step the remote page once per detent unit
+// (coalesced detents arrive summed; a flick is still one or two pages, capped
+// so a wild turn cannot strand the cursor pages away).
+function onPageStep(delta) {
+  if (followPage === null) {
+    return;
+  }
+  var steps = delta > 3 ? 3 : delta < -3 ? -3 : delta;
+  while (steps > 0) {
+    followPage.selectNextPage(false);
+    steps--;
+  }
+  while (steps < 0) {
+    followPage.selectPreviousPage(false);
+    steps++;
+  }
 }
 
 // Speed is the gap between this pot's CCs: the firmware already sums a pass'
