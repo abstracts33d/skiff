@@ -154,6 +154,37 @@ int main(void)
         assert(cap_n == before);
     }
 
+    /* (the fork) go_track: the selected track on GO_CC_TRACK (19, under the contract's ids), deduped as a value's
+     * (track 0 stores 1, not "unsent"), cleared by go_resync so the connect burst carries it, silent when OFF,
+     * committed only on a delivered packet */
+    {
+        uint32_t before = cap_n;
+        go_track(0);
+        assert(cap_n == before + 1u && cap_cc[cap_n - 1u] == GO_CC_TRACK && cap_v[cap_n - 1u] == 0u &&
+               cap_ch[cap_n - 1u] == 14u);
+        go_track(0);                             /* the same track again: deduped */
+        assert(cap_n == before + 1u);
+        go_track(3);                             /* a change emits */
+        assert(cap_n == before + 2u && cap_cc[cap_n - 1u] == GO_CC_TRACK && cap_v[cap_n - 1u] == 3u);
+        go_resync();                             /* resync: the same track resends once */
+        go_track(3);
+        assert(cap_n == before + 3u && cap_cc[cap_n - 1u] == GO_CC_TRACK && cap_v[cap_n - 1u] == 3u);
+        test_ch = 0;                             /* OFF: nothing out, nothing committed */
+        go_track(5);
+        assert(cap_n == before + 3u);
+        test_ch = 14;
+        go_track(5);                             /* back on: the change made while OFF goes out */
+        assert(cap_n == before + 4u && cap_v[cap_n - 1u] == 5u);
+        test_emit_fail = 1;                      /* a drop (the ring full) never marks the track sent */
+        go_track(2);
+        assert(cap_n == before + 4u);
+        test_emit_fail = 0;
+        go_track(2);
+        assert(cap_n == before + 5u && cap_v[cap_n - 1u] == 2u);
+        go_track(2);                             /* now committed: deduped as usual */
+        assert(cap_n == before + 5u);
+    }
+
     puts("gesture_out_test OK");
     return 0;
 }

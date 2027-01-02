@@ -19,6 +19,12 @@ enum {
 };
 #define GO_CC_BASE 20u
 
+/* (the fork) the selected track out, CC 19 with song.sel (0..5): CC = GO_CC_BASE + id is fully allocated, so this is
+ * no GO id - its own slot beside go_state, deduped the same way and cleared by go_resync, so the connect burst
+ * carries the track too. It sits just under the contract's range */
+#define GO_CC_TRACK 19u
+_Static_assert(GO_CC_TRACK < GO_CC_BASE, "the track CC sits under the contract's ids");
+
 /* (the fork) POTS: eight pages of four assignable knobs, CC GO_REL_BASE + page * 4 + knob (64..95). Relative, so
  * these carry no state: no dedup, no go_state slot, nothing for go_resync to resend - a detent is an event, and an
  * event missed is gone. They sit above the contract's own ids and below CC 96 (the channel-mode numbers) */
@@ -33,6 +39,7 @@ _Static_assert(GO_REL_BASE + GO_REL_N <= 96u, "the relative range ends before th
  * perf_held) must defer into the main loop before calling these, not call them directly */
 void go_switch(uint32_t id, uint32_t on);     /* 127 / 0, deduped per id */
 void go_value(uint32_t id, uint32_t v);       /* continuous 0..127, deduped per id */
+void go_track(uint32_t sel);                  /* (the fork) the selected track on GO_CC_TRACK, deduped */
 void go_rel(uint32_t i, int32_t d);           /* (the fork) detents turned on relative pot i (0..GO_REL_N-1), two's
                                                  * complement: nothing deduped, nothing stored */
 uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from settings) */

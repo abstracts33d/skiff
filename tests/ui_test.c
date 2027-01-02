@@ -8522,6 +8522,47 @@ static int test_gesture_resync(void)
     return bad;
 }
 
+/* (the fork) GO_CC_TRACK (CC 19): the selected track out of the main-loop poll (ui_layer.c layer_keys, gesture_out.c
+ * go_track), deduped, and in the resync burst a reconnecting host gets */
+static int test_gesture_track(void)
+{
+    int bad = 0, ok;
+    uint32_t mo, i, found;
+    ui_power_on();
+    menu_put(MI_GESTURE, 5);
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    frame();                                            /* settle: the power-on dump (track 1 among it) */
+    mo = mo_w;
+    frame();
+    ok = mo_w == mo;                                    /* a still selection sends nothing (deduped) */
+    turn(EN_ALGO, 1);                                   /* ALGORITHM: track 2 */
+    frame();                                            /* the poll after it (layer_keys runs before EN_ALGO's read) */
+    ok &= song.sel == 1u && mo_w == mo + 1u && go_cc_at(mo, GO_CC_TRACK, 1u);
+    mo = mo_w;
+    turn(EN_ALGO, 1);
+    turn(EN_ALGO, -1);                                  /* there and back: each change is its own CC */
+    frame();
+    ok &= mo_w == mo + 2u && go_cc_at(mo, GO_CC_TRACK, 2u) && go_cc_at(mo + 1u, GO_CC_TRACK, 1u);
+    bad += check("(the fork) CC 19: ALGORITHM's track out on the gesture channel, deduped, each change one CC", ok);
+    usb.config = 0;                                     /* the host goes away; the selection moves meanwhile */
+    turn(EN_ALGO, 1);
+    usb.config = 1; mo_r = mo_w; go_resync_req = 1;     /* SET_CONFIGURATION: the resync burst */
+    mo = mo_w;
+    frame();
+    found = 0;
+    for (i = mo; i < mo_w; i++)
+        found |= (uint32_t)go_cc_at(i, GO_CC_TRACK, 2u);
+    ok = found != 0u;
+    menu_put(MI_GESTURE, 0);                            /* OFF: the selection still moves, silent */
+    mo = mo_w;
+    turn(EN_ALGO, -1);
+    frame();
+    ok &= song.sel == 1u && mo_w == mo;
+    bad += check("  the resync burst carries the track; GESTURE OUT OFF silences it (ALGORITHM still selects)", ok);
+    ui_power_on();
+    return bad;
+}
+
 #if HYP_LAYOUT
 /* (the fork) GLO > POTS 1..8: four assignable pots a bank, each KNOB a relative CC on GESTURE OUT's channel
  * (docs/GESTURE_OUT.md "POTS"; params.c PAGES, ui_input.c edit_param, gesture_out.c go_rel). The banks are GLO's
@@ -10833,6 +10874,7 @@ int main(void)
     bad += test_gesture_channel();
     bad += test_gesture_off_resync();
     bad += test_gesture_resync();
+    bad += test_gesture_track();
     bad += test_u1();
     bad += test_u2();
     bad += test_u2c();

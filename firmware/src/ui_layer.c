@@ -749,6 +749,9 @@ static void layer_keys(uint32_t keys)
                                                           * OCT+/OCT-, a project load or new, an engine load (launch.c
                                                           * esnd_put, the ISR) and a reselect, with one emission path */
         go_switch(GO_LANE1 + k, (drum_mute[song.sel] >> k) & 1u);
+    go_track(song.sel);                                 /* (the fork) every pass, the selected track (GO_CC_TRACK):
+                                                          * ALGORITHM, a project load, MIDI SEL, one emission path;
+                                                          * deduped, and go_resync puts it in the connect burst */
     gesture_poll();                                     /* FX keys, macros, throws, scene */
 }
 

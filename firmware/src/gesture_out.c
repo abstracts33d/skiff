@@ -38,12 +38,15 @@ static int go_emit(uint32_t ch, uint32_t cc, uint32_t v)
  * (0..255) with room to spare, so the top of the value range (v = 127 -> stored 128) dedups the same as any other -
  * one array, since an id is a switch or a value, never both */
 static uint8_t go_state[GO_N] GO_SECTION;
+/* (the fork) the selected track's slot, the same stored-value+1 scheme: sel (0..5) + 1, 0 = never sent */
+static uint8_t go_track_state GO_SECTION;
 
 void go_resync(void)
 {
     uint32_t i;                                     /* the tree is freestanding (libc.c): no <string.h>, a plain loop */
     for (i = 0; i < GO_N; i++)
         go_state[i] = 0;
+    go_track_state = 0;                             /* (the fork) the connect burst carries the track too */
 }
 
 void go_switch(uint32_t id, uint32_t on)
@@ -69,6 +72,21 @@ void go_value(uint32_t id, uint32_t v)
         return;
     if (GO_EMIT(ch, GO_CC_BASE + id, v))
         go_state[id] = (uint8_t)(v + 1u);
+}
+
+/* (the fork) the selected track, GO_CC_TRACK: the main-loop poll (ui_layer.c layer_keys) hands song.sel in every
+ * pass (this file sits before seq.c in the unity build, so song is not in scope here), and one emission path covers
+ * ALGORITHM, a project load and MIDI SEL alike. Deduped and committed on a delivered packet, as go_value */
+void go_track(uint32_t sel)
+{
+    uint32_t ch = GO_CH();          /* one read: the guard and the emit see the same channel */
+    if (!ch)
+        return;
+    sel = sel > 127u ? 127u : sel;
+    if (go_track_state == sel + 1u)
+        return;
+    if (GO_EMIT(ch, GO_CC_TRACK, sel))
+        go_track_state = (uint8_t)(sel + 1u);
 }
 
 /* (the fork) POTS' relative pots: the detents turned since the last main-loop pass, as a knob's panel_enc gives them
