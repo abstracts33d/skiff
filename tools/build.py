@@ -327,6 +327,9 @@ def check(img, syms, dis, rt):
     rtx = sym("_ramx_end") - sym("_rt_start")      # (Skiff) the RAM code and .ramx after it (app.ld)
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of {ram_len}; pool {pool} B of {pool_len}; "
                  f"RAM code + .ramx {rtx} B of {rt_len}")
+    # (the fork) the XIP slack: the image is exactly what counts against app.ld's XIP LENGTH (.text from
+    # ORIGIN, then the AT > XIP load copies of .ram_text and .data at their LMAs, pads included: build_app)
+    notes.append(f"XIP {len(img)} B used of {APP_SLOT} (app.ld LENGTH), {APP_SLOT - len(img)} B free")
     if bss > ram_len:
         errors.append("RAM region overflow")
     if pool_len - pool < 8192:                    # keep >= 8 KiB of the pool spare (app.ld POOL)
