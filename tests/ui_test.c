@@ -8814,6 +8814,32 @@ static int test_pots(void)
     press(B_GLO); press(B_GLO);
     ok &= str_eq(cur_page()->title, "POTS F1");          /* .. and a quick pair enters from inside the round too */
     bad += check("  outside POTS the tap round is stock's five pages; the quick pair enters from inside it too", ok);
+
+    /* (the fork) the AUTO banks' footer: the SELECT hint beside the channel term (ui_draw.c draw_foot), gone with
+     * MENU > HINTS OFF; the F banks keep the plain channel line. Pixel proof on the line's left half (the right
+     * half is the page's own n/m, different per bank anyway) */
+    ui_power_on();
+    {
+        static uint16_t f1[40 * 240], a1[40 * 240], a0[40 * 240];
+        uint32_t off = foot_y() * 240u, rows = foot_h() < 40u ? foot_h() : 40u, y2, x2;
+        int fa = 0, onoff = 0;
+        go_title("POTS F1"); frame(); frame();
+        memcpy(f1, host_screen + off, rows * 240u * sizeof *f1);
+        go_title("POTS A1"); frame(); frame();
+        memcpy(a1, host_screen + off, rows * 240u * sizeof *a1);
+        ui_hints_off = 1;
+        frame(); frame();                                /* the foot sig covers HINTS (no force): the line redraws away */
+        memcpy(a0, host_screen + off, rows * 240u * sizeof *a0);
+        ui_hints_off = 0;
+        for (y2 = 0; y2 < rows; y2++)
+            for (x2 = 0; x2 < 120u; x2++) {
+                fa |= f1[y2 * 240u + x2] != a1[y2 * 240u + x2];
+                onoff |= a1[y2 * 240u + x2] != a0[y2 * 240u + x2];
+            }
+        ok = fa && onoff;
+    }
+    bad += check("  the AUTO banks' footer adds the SELECT hint (F banks keep the channel line; HINTS OFF hides it)",
+                 ok);
     ui_power_on();
     return bad;
 }

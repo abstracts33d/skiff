@@ -787,7 +787,13 @@ static void draw_foot(void)
                                                         * way out belongs on the line, DESIGN.md rule 11) */
         char b[28];
         uint32_t ch = go_channel();
-        if (ch) {
+        if (ch && POTS_AUTO(pg)) {                     /* (the fork) an AUTO bank: SELECT's job here on the line too
+                                                        * (the channel term shortens to CH n to make room; feature 6,
+                                                        * the spec's first cut if XIP starves) */
+            str_cpy(b, "CH ", sizeof b);
+            fmt_int(b + str_len(b), (int32_t)ch);
+            str_cpy(b + str_len(b), "  SELECT: BITWIG PAGE", sizeof b - str_len(b));
+        } else if (ch) {
             str_cpy(b, "GESTURE OUT CH ", sizeof b);
             fmt_int(b + str_len(b), (int32_t)ch);
         } else {
