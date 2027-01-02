@@ -2109,8 +2109,9 @@ static int test_soak_cards(void)
 static int test_presets_knob(void)
 {
     int bad = 0, cur_ok = 1, sel_ok = 1, snd_ok = 1, undo_ok = 1, dir_ok = 0, grid_ok, mode_ok = 1, mix_ok = 1;
+    int pots_ok = 1;
     int16_t before_mode;
-    uint32_t i, n_snd = 0, n_cur = 0, n_mode = 0, n_mix = 0, gs;
+    uint32_t i, n_snd = 0, n_cur = 0, n_mode = 0, n_mix = 0, n_pots = 0, gs;
     for (i = 0; i < NPAGES; i++) {
         track_t before;
         uint32_t g = PAGES[i].graph, uslot;
@@ -2153,6 +2154,10 @@ static int test_presets_knob(void)
                 sel_ok &= song.g[G_SLOT] == slot + 1 && same_snd && same_steps;
             } else if (g == GR_EVENTS) {   /* (AUTOMATION, U3: the list; its row) */
                 sel_ok &= same_snd && same_steps && ui.page == i;
+            } else if (POTS_PAGE(&PAGES[i])) {   /* ((the fork) a POTS bank: the host's presets (CC 18), no
+                                                  * track sound; test_pots has the CC checks) */
+                pots_ok &= same_snd && same_steps && ui.page == i;
+                n_pots++;
             } else {
                 snd_ok &= !same_snd && same_steps && ui.page == i && !ui.home;
                 hold(B_SAVE);
@@ -2192,6 +2197,8 @@ static int test_presets_knob(void)
     bad += check("#94 PRESETS on USER, PATTERNS, PROJECT, AUTOMATION, SONG: the selection (KNOB 1's); nothing loaded", sel_ok);
     bad += check("#94 PRESETS elsewhere (EDIT, ENV, LFO, FX, SCL, ARP, MIXER, GLOBAL, ...): the next sound, the steps stay",
                  snd_ok && n_snd >= 15u);
+    bad += check("(the fork) PRESETS on a POTS bank loads nothing (the host's presets, CC 18, instead)",
+                 pots_ok && n_pots == (HYP_LAYOUT ? POTS_BANKS : 0u));
     bad += check("#94   SAVE held undoes each of those loads", undo_ok);
     ui_power_on();
     set_engine_of(TSEL, ENGI_DRUM);
@@ -8731,6 +8738,41 @@ static int test_pots(void)
     ok = mo_w == mo && str_eq(cur_page()->title, "POTS A1");
     menu_put(MI_GESTURE, 5);
     bad += check("  GESTURE OUT OFF: the detents are dropped, SELECT does not fall back to walking", ok);
+
+    /* (the fork) PRESETS on a POTS bank, F or A: the detents browse the host device's presets (CC 18), never a
+     * track sound; on MIXER (and everywhere else) the knob keeps its Skiff job; OFF drops them */
+    ui_power_on();
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    go_title("POTS F3"); frame();
+    {
+        uint8_t preset = TSEL->preset, eng = TSEL->eng_req;
+        mo = mo_w;
+        turn(EN_PRESET, 1);
+        ok = mo_w == mo + 1u && go_cc_at(mo, GO_CC_PRESET, 1u) && TSEL->preset == preset && TSEL->eng_req == eng;
+        mo = mo_w;
+        turn(EN_PRESET, -2);
+        ok &= mo_w == mo + 1u && go_cc_at(mo, GO_CC_PRESET, 126u) && TSEL->preset == preset;
+        go_title("POTS A4"); frame();                    /* the AUTO half the same */
+        mo = mo_w;
+        turn(EN_PRESET, 1);
+        ok &= mo_w == mo + 1u && go_cc_at(mo, GO_CC_PRESET, 1u) && TSEL->preset == preset;
+        bad += check("  (the fork) PRESETS on a POTS bank: CC 18 relative, no sound load (F and A alike)", ok);
+        go_title("MIXER"); frame();                      /* elsewhere the knob keeps its Skiff job: the next sound */
+        mo = mo_w;
+        turn(EN_PRESET, 1);
+        ok = TSEL->preset != preset || TSEL->eng_req != eng;
+        for (i = mo; i < mo_w; i++)
+            ok &= ((midi_out_q[i % MQO] >> 16) & 0xFFu) != GO_CC_PRESET;
+        bad += check("  on MIXER the PRESETS knob still loads the next sound (no CC 18)", ok);
+        menu_put(MI_GESTURE, 0);                         /* OFF: dropped, and still nothing loads */
+        go_title("POTS F1"); frame();
+        preset = TSEL->preset; eng = TSEL->eng_req;
+        mo = mo_w;
+        turn(EN_PRESET, 1);
+        ok = mo_w == mo && TSEL->preset == preset && TSEL->eng_req == eng;
+        menu_put(MI_GESTURE, 5);
+        bad += check("  GESTURE OUT OFF drops the browse detents, and still loads no sound", ok);
+    }
 
     /* (the fork) the double tap: two GLO taps inside HOLD_MS[0] jump into POTS - F1 from anywhere, the other half
      * (F1 <-> A1) when the first tap was made inside POTS; a single tap inside POTS cycles the eight banks only,

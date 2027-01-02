@@ -23,6 +23,9 @@ enum {
  * AUTO bank (params.c POTS_AUTO; ui_input.c select_turn) leave here instead of walking PAGES. An event: no state,
  * no dedup, nothing in go_resync */
 #define GO_CC_PAGE 17u
+/* (the fork) the host's preset browse, the same relative event: PRESETS' detents on any POTS bank (ui_input.c
+ * presets_turn) leave here instead of loading a track sound */
+#define GO_CC_PRESET 18u
 
 /* (the fork) the selected track out, CC 19 with song.sel (0..5): CC = GO_CC_BASE + id is fully allocated, so this is
  * no GO id - its own slot beside go_state, deduped the same way and cleared by go_resync, so the connect burst
