@@ -130,6 +130,7 @@ If the chain's pages are in another order, change the three page settings instea
 | 7 | 1-6 | that track's volume | automatic |
 | 10 | 1-6 | that track's pan | automatic |
 | 91/93/94 | 1-6 | that track's sends 1/2/3 | automatic |
+| 73/75/72/74/71/5 | 1-6 | that track's synth: remotes 1-6 of its page named `FM1` (attack, decay, release, brightness, resonance, glide) | needs the FM1 page |
 | 56-63 | gesture | pinned drum device, pads 1-8 mute | automatic, to verify |
 | 20-27 | gesture | pinned FX device, page 1 remotes 1-8 | needs the page layout above |
 | 34-39 | gesture | pinned FX device, page 2 remotes 1-6 | needs the page layout above |
@@ -154,6 +155,20 @@ tapping the gesture on the device. Mutes, solos and mixer CCs stay hard bound ei
 The FM-1's note, aftertouch and pitch bend messages arrive as seven selectable note inputs: `FM1 T1` to `FM1 T6`
 (one per track channel, pick them in each Bitwig track's input chooser for fixed multitimbral routing) and `FM1 all`
 (every channel merged, for sketching on whatever track is armed). The CCs are read by the script either way.
+
+## The sound CCs: the DAW follows the groovebox
+
+Beyond the mixer five, Skiff sends each track's sound parameters as CCs on the track's channel
+(`firmware/src/midi_control.c` MIDI_CC_MAP): attack 73, decay 75, release 72, brightness 74, resonance 71, glide 5.
+Live knob turns send them with MENU > MIDI > CC OUT on; **sequenced p-locks and automation send them only on EXT
+tracks** (`seq.c`), and an EXT track makes no local sound - that is the "groovebox sequences, laptop sounds" mode:
+set the track's engine to EXT and everything it sequences lands in Bitwig.
+
+The script routes the six onto remotes 1-6 of the track's first instrument's remote page **named `FM1`**, in the
+order above. Author that page once per synth (point attack at the synth's amp attack, brightness at its cutoff, and
+so on) and p-locked sweeps on the device move the synth, preset by preset. A track whose instrument has no `FM1`
+page falls back to user controls (`T1 attack (CC 73)` .. `T6 glide (CC 5)`, 36 of them) and the console says so
+once; the `Track CC routing` preference forces the user-control route for everything.
 
 ## Clock
 

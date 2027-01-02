@@ -43,6 +43,16 @@ var CC_VOLUME = 7;
 var CC_PAN = 10;
 var CC_SEND = [91, 93, 94];
 
+// Skiff's remaining per-track CCs (midi_control.c MIDI_CC_MAP): the sound
+// parameters a knob turn sends with CC OUT on, and an EXT track's p-locks and
+// automation send while sequencing. Routed so the DAW synth follows the
+// groovebox: each lands on the track's first instrument's remote page named
+// "FM1", slots in this order (author that page once per synth), or on 36 user
+// controls when the preference says so or the page is missing.
+var TRACK_CC_SLOT = { 73: 0, 75: 1, 72: 2, 74: 3, 71: 4, 5: 5 };
+var TRACK_CC_NAMES = ["attack (CC 73)", "decay (CC 75)", "release (CC 72)",
+                      "brightness (CC 74)", "resonance (CC 71)", "glide (CC 5)"];
+
 // POTS, the 8x4 assignable knob banks (HYP_LAYOUT firmware). CC 64-95 on the
 // gesture channel, relative two's complement: 1-63 that many detents right,
 // 127-65 left, one CC per main loop pass with the detents summed. The F banks
@@ -104,7 +114,8 @@ var BLOCKS = [
 
 var SPARE_FIRST = 22;          // controls 22-26: Spare 1-5 (track 6's mixer CCs, when assignable)
 var POT_FIRST_UC = 27;         // controls 27-42: Pot F1.1 to Pot F4.4 (the free banks)
-var USER_CONTROL_COUNT = 43;   // 22 FX fallback + 5 spare + 16 free pots
+var TRACK_CC_FIRST = 43;       // controls 43-78: T1-T6 attack/decay/release/brightness/resonance/glide
+var USER_CONTROL_COUNT = 79;   // 22 FX fallback + 5 spare + 16 free pots + 36 track CCs
 
 var USER_CONTROL_LABELS = [
   "CC 20 repeat 1/2", "CC 21 repeat 1/4", "CC 22 repeat 1/6", "CC 23 repeat 1/8",
@@ -119,6 +130,11 @@ var USER_CONTROL_LABELS = [
 for (var potBank = 1; potBank <= 4; potBank++) {
   for (var potKnob = 1; potKnob <= POT_KNOBS; potKnob++) {
     USER_CONTROL_LABELS.push("Pot F" + potBank + "." + potKnob);
+  }
+}
+for (var ccTrack = 1; ccTrack <= 6; ccTrack++) {
+  for (var ccSlot = 0; ccSlot < 6; ccSlot++) {
+    USER_CONTROL_LABELS.push("T" + ccTrack + " " + TRACK_CC_NAMES[ccSlot]);
   }
 }
 
@@ -142,6 +158,8 @@ var followPageCount = -1;
 var browser = null;                     // PopupBrowser state for CC 18
 var browserSteps = 0;                   // detents queued while the browser opens
 var browserCommitAt = 0;                // when the resting knob commits (ms)
+var trackCcToDevice = true;             // false: the 36 track-CC user controls instead
+var trackCc = [];                       // per track: the FM1 page's params and whether it was found
 var potResolution = 128;                // detents for a full sweep of a pot target
 var potAccel = null;                    // acceleration curve: [ms, gain] rows, fastest first; null = off
 var potLastMs = [];                     // per pot: when its last detent arrived, for the accel's speed estimate
@@ -210,6 +228,12 @@ function initPreferences() {
     host.println("FM1 Perf: pot acceleration " + value);
   });
 
+  var tcc = prefs.getEnumSetting("Track CC routing", "Track CCs", ["Device FM1 page", "User controls"], "Device FM1 page");
+  tcc.addValueObserver(function (value) {
+    trackCcToDevice = value === "Device FM1 page";
+    host.println("FM1 Perf: track CCs to " + value);
+  });
+
   var routing = prefs.getEnumSetting("FX routing", "Perf FX", ["Remote pages", "User controls"], "Remote pages");
   routing.addValueObserver(function (value) {
     useRemotePages = value === "Remote pages";
@@ -254,7 +278,34 @@ function initTrackBank() {
   var bank = host.createMainTrackBank(TRACK_COUNT, SEND_COUNT, 0);
   for (var i = 0; i < TRACK_COUNT; i++) {
     tracks.push(makeTrackTarget(bank.getItemAt(i)));
+    initTrackCc(i, bank.getItemAt(i));
   }
+}
+
+// The track-CC landing: the track's first instrument (FIRST_INSTRUMENT skips
+// note FX like a chord device) and a page cursor hunted onto the remote page
+// literally named "FM1" - the page the operator authors once per synth, slots
+// in TRACK_CC_NAMES order. No such page: the track falls back to its user
+// controls and says so once.
+function initTrackCc(i, bankTrack) {
+  var entry = { params: [], ready: false };
+  var device = bankTrack.createCursorDevice("FM1_TCC" + i, "FM1 T" + (i + 1) + " synth", 0,
+    CursorDeviceFollowMode.FIRST_INSTRUMENT);
+  var page = device.createCursorRemoteControlsPage("FM1 TCC" + i, 8, "");
+  for (var k = 0; k < 6; k++) {
+    entry.params.push(page.getParameter(k));
+  }
+  page.pageNames().addValueObserver(function (names) {
+    for (var n = 0; n < names.length; n++) {
+      if (("" + names[n]).trim().toUpperCase() === "FM1") {
+        page.selectedPageIndex().set(n);
+        entry.ready = true;
+        return;
+      }
+    }
+    entry.ready = false;
+  });
+  trackCc.push(entry);
 }
 
 function makeTrackTarget(track) {
@@ -557,6 +608,21 @@ function onGestureCc(cc, value) {
 }
 
 function onMixerCc(trackIndex, cc, value) {
+  // The sound CCs: p-locked sweeps and knob moves land on the track's synth,
+  // so the DAW follows the groovebox (EXT tracks sequence them; CC OUT sends
+  // the live turns). Before the T6 spare branch: these are never spares.
+  var tccSlot = TRACK_CC_SLOT[cc];
+  if (tccSlot !== undefined) {
+    if (trackCcToDevice && trackCc[trackIndex].ready) {
+      trackCc[trackIndex].params[tccSlot].set(value, 128);
+      return;
+    }
+    if (trackCcToDevice) {
+      warnOnce("FM1 Perf: T" + (trackIndex + 1) + " has no remote page named FM1, its sound CCs go to user controls");
+    }
+    userControls.getControl(TRACK_CC_FIRST + trackIndex * 6 + tccSlot).set(value, 128);
+    return;
+  }
   // Track 6's five knobs become freely mappable user controls when the preference
   // says so: the spare track's mixer page turns into an assignable pot bank.
   if (spareKnobs && trackIndex === TRACK_COUNT - 1) {
