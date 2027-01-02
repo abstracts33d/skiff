@@ -2014,6 +2014,15 @@ static void select_turn(int32_t s)
     int32_t d = s > 0 ? 1 : -1, n = s > 0 ? s : -s;
     const sheet_t *sh;
     while (n-- > 0) {
+        if (POTS_PAGE(cur_page()) && POTS_AUTO(cur_page())) {   /* (the fork) an AUTO bank: the rest of the turn
+                                                         * steps the host's remote page (GO_CC_PAGE, relative as the
+                                                         * pots), the device's page stays. GESTURE OUT OFF drops the
+                                                         * detents (go_rel_cc's guard) and never falls back to
+                                                         * walking: the bank is the host's surface, a walk would
+                                                         * surprise */
+            go_rel_cc(GO_CC_PAGE, d * (n + 1));
+            return;
+        }
         if ((sh = sheet_of(cur_page()->graph)) != 0 && sheet_rows(sh, d))
             continue;
         if (!page_step(d)) {
@@ -2679,8 +2688,11 @@ static void ui_input(void)
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT: the tempo with GLO held (or BPM LOCK OFF, Felucca's
                                                          * way); (Skiff phase 8, rule 3) else the pages */
-        int sheet = !lay && !ui.home && sheet_of(cur_page()->graph);   /* (Skiff U1) a sheet's rows: SELECT is their
-                                                                        * only way, BPM LOCK or not */
+        int sheet = !lay && !ui.home && (sheet_of(cur_page()->graph) != 0 ||
+                    (POTS_PAGE(cur_page()) && POTS_AUTO(cur_page())));   /* (Skiff U1) a sheet's rows: SELECT is their
+                                                                        * only way, BPM LOCK or not; (the fork) an
+                                                                        * AUTO bank's host-page step the same (GLO
+                                                                        * held still gives the tempo) */
         if (glo || (!(ui_prefs & PREF_BPM_LOCK) && !sheet)) {
             song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + accel(EN_SELECT, s, 200), GP[G_BPM].min, GP[G_BPM].max);
             ui.bpm_t = 40;                              /* the header's BPM lights up; no message over the header */

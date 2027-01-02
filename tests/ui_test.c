@@ -8575,14 +8575,18 @@ static int test_pots(void)
           pots_bank(cur_page()) == 0u && !POTS_AUTO(cur_page());
     page_title(ti);
     ok &= str_eq(ti, "POTS F1 6/13");                    /* counted in GLO's family, the n/m DESIGN.md rule 2 asks for */
-    turn(EN_SELECT, 7);
-    ok &= str_eq(cur_page()->title, "POTS A4") && pots_bank(cur_page()) == POTS_BANKS - 1u &&
-          POTS_AUTO(cur_page());
-    turn(EN_SELECT, 1);
-    ok &= str_eq(cur_page()->title, "POTS A4");          /* the last page: no wrap, as any family's end */
-    turn(EN_SELECT, -12);
-    ok &= cur_page()->graph == GR_TRK;                   /* and all the way back to the MIXER */
-    bad += check("(the fork) POTS: eight banks after GLO's buses, GLO then SELECT walks to them, counted 6/13 .. 13/13",
+    turn(EN_SELECT, 3);                                  /* the FREE half: SELECT's stock walk */
+    ok &= str_eq(cur_page()->title, "POTS F4") && !POTS_AUTO(cur_page());
+    turn(EN_SELECT, 1);                                  /* .. onto the first AUTO bank (SELECT stops walking there:
+                                                          * the detents are the host's, the CC 17 check below) */
+    ok &= str_eq(cur_page()->title, "POTS A1") && POTS_AUTO(cur_page());
+    go_title("POTS A4"); frame();
+    page_title(ti);
+    ok &= str_eq(ti, "POTS A4 13/13") && pots_bank(cur_page()) == POTS_BANKS - 1u;
+    go_title("POTS F1"); frame();
+    turn(EN_SELECT, -5);
+    ok &= cur_page()->graph == GR_TRK;                   /* and from the FREE half all the way back to the MIXER */
+    bad += check("(the fork) POTS: eight banks after GLO's buses, SELECT walks the FREE half, counted 6/13 .. 13/13",
                  ok);
 
     /* the button steps them too, and its LED is GLO's: nothing new lights, nothing new is pressed */
@@ -8685,6 +8689,48 @@ static int test_pots(void)
         ok &= !((midi_out_q[i % MQO] & 0xFFu) == 0x0Bu &&
                 ((midi_out_q[i % MQO] >> 16) & 0xFFu) - GO_REL_BASE < POTS_BANKS * 4u);
     bad += check("  a POTS knob sets nothing it shows; GLO > GLOBAL's knobs send no pot CC", ok);
+
+    /* (the fork) SELECT on an AUTO bank: the detents leave as CC 17 (relative two's complement, as the pots), the
+     * device's page stays; the FREE half keeps the stock walk; GESTURE OUT OFF drops the detents with no fallback
+     * walk (the bank is the host's surface); BPM LOCK OFF changes nothing here (as a sheet's rows) */
+    ui_power_on();
+    ui_prefs = PREF_BPM_LOCK;
+    usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
+    go_title("POTS A2"); frame();
+    mo = mo_w;
+    turn(EN_SELECT, 1);
+    ok = mo_w == mo + 1u && go_cc_at(mo, GO_CC_PAGE, 1u) && str_eq(cur_page()->title, "POTS A2");
+    mo = mo_w;
+    turn(EN_SELECT, -1);
+    ok &= mo_w == mo + 1u && go_cc_at(mo, GO_CC_PAGE, 127u) && str_eq(cur_page()->title, "POTS A2");
+    mo = mo_w;
+    turn(EN_SELECT, -3);                                 /* a pass' detents summed: one CC */
+    ok &= mo_w == mo + 1u && go_cc_at(mo, GO_CC_PAGE, 125u) && str_eq(cur_page()->title, "POTS A2");
+    bad += check("  (the fork) SELECT on an AUTO bank: CC 17 relative (1 / 127 / 125), the device's page stays", ok);
+    go_title("POTS F2"); frame();
+    mo = mo_w;
+    turn(EN_SELECT, 1);
+    ok = mo_w == mo && str_eq(cur_page()->title, "POTS F3");
+    bad += check("  SELECT on a FREE bank walks as stock (no CC 17)", ok);
+    {
+        int16_t bpm = song.g[G_BPM];
+        ui_prefs = 0;                                    /* BPM LOCK OFF: SELECT is the tempo everywhere but the
+                                                          * sheets and (the fork) the AUTO banks */
+        go_title("POTS A3"); frame();
+        mo = mo_w;
+        turn(EN_SELECT, 1);
+        ok = mo_w == mo + 1u && go_cc_at(mo, GO_CC_PAGE, 1u) && song.g[G_BPM] == bpm &&
+             str_eq(cur_page()->title, "POTS A3");
+        ui_prefs = PREF_BPM_LOCK;
+    }
+    bad += check("  BPM LOCK OFF: an AUTO bank's SELECT still steps the host's page, the tempo stays", ok);
+    menu_put(MI_GESTURE, 0);                             /* OFF: dropped, and no fallback walk */
+    go_title("POTS A1"); frame();
+    mo = mo_w;
+    turn(EN_SELECT, 2);
+    ok = mo_w == mo && str_eq(cur_page()->title, "POTS A1");
+    menu_put(MI_GESTURE, 5);
+    bad += check("  GESTURE OUT OFF: the detents are dropped, SELECT does not fall back to walking", ok);
 
     /* (the fork) the double tap: two GLO taps inside HOLD_MS[0] jump into POTS - F1 from anywhere, the other half
      * (F1 <-> A1) when the first tap was made inside POTS; a single tap inside POTS cycles the eight banks only,

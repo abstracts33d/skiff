@@ -19,6 +19,11 @@ enum {
 };
 #define GO_CC_BASE 20u
 
+/* (the fork) the host's remote-page step, relative two's complement as the pots (go_rel_cc): SELECT's detents on an
+ * AUTO bank (params.c POTS_AUTO; ui_input.c select_turn) leave here instead of walking PAGES. An event: no state,
+ * no dedup, nothing in go_resync */
+#define GO_CC_PAGE 17u
+
 /* (the fork) the selected track out, CC 19 with song.sel (0..5): CC = GO_CC_BASE + id is fully allocated, so this is
  * no GO id - its own slot beside go_state, deduped the same way and cleared by go_resync, so the connect burst
  * carries the track too. It sits just under the contract's range */
@@ -42,6 +47,7 @@ void go_value(uint32_t id, uint32_t v);       /* continuous 0..127, deduped per 
 void go_track(uint32_t sel);                  /* (the fork) the selected track on GO_CC_TRACK, deduped */
 void go_rel(uint32_t i, int32_t d);           /* (the fork) detents turned on relative pot i (0..GO_REL_N-1), two's
                                                  * complement: nothing deduped, nothing stored */
+void go_rel_cc(uint32_t cc, int32_t d);       /* (the fork) the same event by bare CC number (GO_CC_PAGE ..) */
 uint32_t go_channel(void);                     /* 0 = off, else 1..16 (from settings) */
 
 void go_resync(void);                          /* main-loop context only: zero go_state, so the next poll's

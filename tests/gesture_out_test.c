@@ -154,6 +154,24 @@ int main(void)
         assert(cap_n == before);
     }
 
+    /* (the fork) go_rel_cc: the same relative event by bare CC number (SELECT's host-page step rides it on the AUTO
+     * banks, ui_input.c); go_rel is its GO_REL_BASE + i face, so the encoding tests above cover both */
+    {
+        uint32_t before = cap_n;
+        go_rel_cc(GO_CC_PAGE, 2);
+        assert(cap_n == before + 1u && cap_cc[cap_n - 1u] == GO_CC_PAGE && cap_v[cap_n - 1u] == 2u);
+        go_rel_cc(GO_CC_PAGE, -2);
+        assert(cap_v[cap_n - 1u] == 126u);
+        go_rel_cc(GO_CC_PAGE, 10000);            /* clamped onto 63, never 64 */
+        assert(cap_v[cap_n - 1u] == 63u);
+        go_rel_cc(GO_CC_PAGE, 0);                /* a still knob says nothing */
+        assert(cap_n == before + 3u);
+        test_ch = 0;                             /* OFF: dropped */
+        go_rel_cc(GO_CC_PAGE, 1);
+        assert(cap_n == before + 3u);
+        test_ch = 14;
+    }
+
     /* (the fork) go_track: the selected track on GO_CC_TRACK (19, under the contract's ids), deduped as a value's
      * (track 0 stores 1, not "unsent"), cleared by go_resync so the connect burst carries it, silent when OFF,
      * committed only on a delivered packet */
