@@ -2101,12 +2101,35 @@ static void rec_pass_undo(int armed)
     }
 }
 
+#if HYP_LAYOUT
+/* (the fork) the GLO double tap's pending state: the last GLO tap (fm1_ms | 1, 0 = none) and where a pair lands
+ * (0 POTS F1, 1 POTS A1), decided at the first tap */
+static uint32_t glo_dtap_ms;
+static uint8_t glo_dtap_auto;
+#endif
+
 /* a page button let go (they act on release; a layer's own button: layer_gesture). 1: it acted (EDIT on NOTES, USER,
  * PROJECT) instead of opening a page */
 static int page_tap(uint32_t b)
 {
     uint32_t f;
+#if HYP_LAYOUT
+    if (b != B_GLO)
+        glo_dtap_ms = 0;                                /* another page button between two GLO taps: two taps, no jump */
+#endif
     if (b == B_GLO) {
+#if HYP_LAYOUT
+        /* (the fork) two GLO taps inside the shortest hold (HOLD_MS[0]: under every MENU > HOLD setting, so a pair
+         * is quicker than deliberate cycling): the POTS jump - F1 from anywhere, the other half (F1 <-> A1) when the
+         * first tap was made inside POTS. A slower pair stays two taps of the cycle */
+        if (glo_dtap_ms && fm1_ms - glo_dtap_ms < HOLD_MS[0]) {
+            glo_dtap_ms = 0;
+            pots_open(glo_dtap_auto);
+            return 0;
+        }
+        glo_dtap_ms = fm1_ms | 1u;
+        glo_dtap_auto = (uint8_t)(!ui.home && POTS_PAGE(cur_page()) && !POTS_AUTO(cur_page()));
+#endif
         open_global();                                  /* MIXER -> GLOBAL -> SYSTEM -> MIXER */
         return 0;
     }

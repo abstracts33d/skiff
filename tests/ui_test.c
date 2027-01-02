@@ -338,8 +338,10 @@ static void go_page(uint32_t graph)               /* the page that draws graph *
 }
 static void auto_top(void) { go_page(GR_EVENTS); turn(EN_K1, -64); }   /* (U3, R5) AUTOMATION's top row */
 /* (the fork) GLO's family: MIXER and the four buses, and with HYP_LAYOUT the eight POTS banks after them (params.c
- * PAGES). The pages that step with the GLO button and SELECT, and the n they are counted out of */
+ * PAGES). The pages SELECT walks, and the n they are counted out of; the GLO tap round outside POTS is GLO_TAPS
+ * (the POTS banks left it: the double tap enters them, a tap inside cycles the eight banks) */
 #define GLO_PAGES (5u + (HYP_LAYOUT ? POTS_BANKS : 0u))
+#define GLO_TAPS 5u
 static int steps_are(const track_t *t, uint32_t n)  /* steps 1..16 = PATTERNS[n], 17..64 empty, LEN 16 */
 {
     uint32_t i;
@@ -2241,18 +2243,9 @@ static int test_product_ux(void)
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "REVERB");
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "CHORUS");
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "GLOBAL");
-#if HYP_LAYOUT
-    for (i = 0; i < POTS_BANKS; i++) {                 /* ((the fork) GLO's last pages, after the buses) */
-        char pt[8];
-        press(B_GLO); frames(320);
-        str_cpy(pt, "POTS ", sizeof pt);
-        pt[5] = (char)('1' + i);
-        pt[6] = 0;
-        ok &= str_eq(cur_page()->title, pt);
-    }
-#endif
-    press(B_GLO); ok &= cur_page()->graph == GR_TRK;
-    bad += check("(U3) GLO cycles MIXER > DELAY > REVERB > CHORUS > GLOBAL ((the fork) > POTS 1..8) > MIXER", ok);
+    press(B_GLO); ok &= cur_page()->graph == GR_TRK;   /* ((the fork) the POTS banks left the tap round: the double
+                                                        * tap enters them, test_pots) */
+    bad += check("(U3) GLO cycles MIXER > DELAY > REVERB > CHORUS > GLOBAL > MIXER", ok);
     go_home(); hold(B_SEQ);
     bad += check("(U2) long SEQ anywhere: the SEQ TOOLS map (a peek), no page", ui.home && !ui.layer);
     ui_power_on(); open_family(FAM_EDIT);
@@ -6531,7 +6524,8 @@ static int test_layer_lock(void)
     ok = str_eq(cur_page()->title, "DELAY") && !ui.lock;
     press(B_GLO); frames(400);
     ok &= str_eq(cur_page()->title, "REVERB") && !ui.lock && !ui.layer;
-    for (i = 2u; i < GLO_PAGES - 1u; i++) { press(B_GLO); frames(400); }   /* (CHORUS, GLOBAL, (the fork) POTS 1..8) */
+    for (i = 2u; i < GLO_TAPS - 1u; i++) { press(B_GLO); frames(400); }   /* (CHORUS, GLOBAL; (the fork) the POTS
+                                                                           * banks left the tap round) */
     press(B_GLO);                                      /* (round to MIXER, with no gap: the tap a peek follows) */
     btn_down(B_GLO); frames(500);
     ok &= ui.layer == LAYER_GLO && !ui.lock;
@@ -8577,14 +8571,15 @@ static int test_pots(void)
     press(B_GLO); frame();
     ok = cur_page()->graph == GR_TRK;                    /* GLO opens the MIXER, as it always did */
     turn(EN_SELECT, 5);                                  /* through the four buses onto the first bank */
-    ok &= str_eq(cur_page()->title, "POTS 1") && cur_page()->fam == FAM_GLO && POTS_PAGE(cur_page()) &&
-          pots_bank(cur_page()) == 0u;
+    ok &= str_eq(cur_page()->title, "POTS F1") && cur_page()->fam == FAM_GLO && POTS_PAGE(cur_page()) &&
+          pots_bank(cur_page()) == 0u && !POTS_AUTO(cur_page());
     page_title(ti);
-    ok &= str_eq(ti, "POTS 1 6/13");                     /* counted in GLO's family, the n/m DESIGN.md rule 2 asks for */
+    ok &= str_eq(ti, "POTS F1 6/13");                    /* counted in GLO's family, the n/m DESIGN.md rule 2 asks for */
     turn(EN_SELECT, 7);
-    ok &= str_eq(cur_page()->title, "POTS 8") && pots_bank(cur_page()) == POTS_BANKS - 1u;
+    ok &= str_eq(cur_page()->title, "POTS A4") && pots_bank(cur_page()) == POTS_BANKS - 1u &&
+          POTS_AUTO(cur_page());
     turn(EN_SELECT, 1);
-    ok &= str_eq(cur_page()->title, "POTS 8");           /* the last page: no wrap, as any family's end */
+    ok &= str_eq(cur_page()->title, "POTS A4");          /* the last page: no wrap, as any family's end */
     turn(EN_SELECT, -12);
     ok &= cur_page()->graph == GR_TRK;                   /* and all the way back to the MIXER */
     bad += check("(the fork) POTS: eight banks after GLO's buses, GLO then SELECT walks to them, counted 6/13 .. 13/13",
@@ -8592,7 +8587,7 @@ static int test_pots(void)
 
     /* the button steps them too, and its LED is GLO's: nothing new lights, nothing new is pressed */
     ui_power_on();
-    go_title("POTS 5"); frame();
+    go_title("POTS A1"); frame();
     for (i = 0; i < 41u; i++)                            /* (the stub key map has no LEDs: test_breath's own) */
         led_pos[i] = (uint8_t)((i / 4u) << 3 | (1u + i % 4u));
     ui_leds();
@@ -8604,7 +8599,7 @@ static int test_pots(void)
     /* KNOB k on bank b sends CC 64 + b * 4 + k, relative, two's complement */
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
-    go_title("POTS 4"); frame();                         /* bank 3: KNOB 2 is CC 64 + 12 + 1 = 77 */
+    go_title("POTS F4"); frame();                        /* bank 3: KNOB 2 is CC 64 + 12 + 1 = 77 */
     mo = mo_w;
     turn(EN_K2, 1);
     ok = mo_w == mo + 1u && go_cc_at(mo, 77u, 1u);
@@ -8622,9 +8617,10 @@ static int test_pots(void)
     ok = 1;
     for (i = 0; i < POTS_BANKS; i++) {
         char pt[8];
-        str_cpy(pt, "POTS ", sizeof pt);
-        pt[5] = (char)('1' + i);
-        pt[6] = 0;
+        str_cpy(pt, "POTS ", sizeof pt);                 /* "POTS F1".."POTS A4": the F/A split over the same CCs */
+        pt[5] = i < POTS_BANKS / 2u ? 'F' : 'A';
+        pt[6] = (char)('1' + i % (POTS_BANKS / 2u));
+        pt[7] = 0;
         go_title(pt); frame();
         for (k = 0; k < 4u; k++) {
             mo = mo_w;
@@ -8638,7 +8634,7 @@ static int test_pots(void)
     /* one pass, one CC: panel_enc hands over a pass' detents summed, so a fast turn is one message, not seven */
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
-    go_title("POTS 1"); frame();
+    go_title("POTS F1"); frame();
     mo = mo_w;
     turn(EN_K1, 7);
     ok = mo_w == mo + 1u && go_cc_at(mo, 64u, 7u);
@@ -8655,7 +8651,7 @@ static int test_pots(void)
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
     menu_put(MI_GESTURE, 0);
-    go_title("POTS 2"); frame();
+    go_title("POTS F2"); frame();
     mo = mo_w;
     turn(EN_K3, 4);
     ok = !go_channel() && mo_w == mo;
@@ -8669,7 +8665,7 @@ static int test_pots(void)
     /* a POTS bank sets nothing: no parameter of the track or the unit moves, and no other page sends a pot's CC */
     ui_power_on();
     usb.config = 1; mo_r = mo_w; MIDI_BYTE = NO_KEYS | MO_CLOCK_OFF;
-    go_title("POTS 6"); frame();
+    go_title("POTS A2"); frame();
     {
         int16_t p[P_COUNT];
         int16_t bpm = song.g[G_BPM];
@@ -8689,6 +8685,47 @@ static int test_pots(void)
         ok &= !((midi_out_q[i % MQO] & 0xFFu) == 0x0Bu &&
                 ((midi_out_q[i % MQO] >> 16) & 0xFFu) - GO_REL_BASE < POTS_BANKS * 4u);
     bad += check("  a POTS knob sets nothing it shows; GLO > GLOBAL's knobs send no pot CC", ok);
+
+    /* (the fork) the double tap: two GLO taps inside HOLD_MS[0] jump into POTS - F1 from anywhere, the other half
+     * (F1 <-> A1) when the first tap was made inside POTS; a single tap inside POTS cycles the eight banks only,
+     * and outside them the round stays stock's five pages (test_product_ux has the full round) */
+    ui_power_on();
+    press(B_GLO); press(B_GLO);                          /* from HOME: a quick pair lands the first FREE bank */
+    ok = str_eq(cur_page()->title, "POTS F1") && !ui.home;
+    press(B_GLO); press(B_GLO);                          /* from the F half: the pair flips to A1 */
+    ok &= str_eq(cur_page()->title, "POTS A1");
+    press(B_GLO); press(B_GLO);                          /* and back */
+    ok &= str_eq(cur_page()->title, "POTS F1");
+    bad += check("  (the fork) double-tap GLO: HOME -> POTS F1; inside POTS the pair flips F1 <-> A1", ok);
+    ui_power_on();
+    go_title("ENV"); frame();
+    frames(320);
+    press(B_GLO); press(B_GLO);                          /* from a page of another family: F1 too */
+    ok = str_eq(cur_page()->title, "POTS F1");
+    bad += check("  double-tap from a non-GLO page lands POTS F1", ok);
+    ui_power_on();
+    go_title("POTS F1"); frame();
+    frames(320);
+    ok = 1;
+    for (i = 0; i < POTS_BANKS; i++) {                   /* slow taps: F2 F3 F4 A1 A2 A3 A4 F1, never out of POTS */
+        char pt[8];
+        uint32_t want = (1u + i) % POTS_BANKS;
+        press(B_GLO); frames(320);
+        str_cpy(pt, "POTS ", sizeof pt);
+        pt[5] = want < POTS_BANKS / 2u ? 'F' : 'A';
+        pt[6] = (char)('1' + want % (POTS_BANKS / 2u));
+        pt[7] = 0;
+        ok &= str_eq(cur_page()->title, pt);
+    }
+    bad += check("  a single tap inside POTS cycles the eight banks only (A4 wraps to F1, never to MIXER)", ok);
+    ui_power_on();
+    go_title("GLOBAL"); frame();
+    frames(320);
+    press(B_GLO); frames(320);
+    ok = cur_page()->graph == GR_TRK;                    /* GLOBAL wraps to MIXER: the round without the banks */
+    press(B_GLO); press(B_GLO);
+    ok &= str_eq(cur_page()->title, "POTS F1");          /* .. and a quick pair enters from inside the round too */
+    bad += check("  outside POTS the tap round is stock's five pages; the quick pair enters from inside it too", ok);
     ui_power_on();
     return bad;
 }
@@ -9196,6 +9233,7 @@ static int test_u3(void)
     press(B_GLO); frame();
     page_title(ti);
     ok = str_eq(ti, HYP_LAYOUT ? "MIXER 1/13" : "MIXER 1/5");
+    frames(320);                                        /* ((the fork) slower than the POTS double tap) */
     press(B_GLO); frame();
     page_title(ti);
     bad += check("U3 N6: GLO's pages counted as one: MIXER 1/5, DELAY 2/5 ((the fork) of 13, the POTS banks with them)",

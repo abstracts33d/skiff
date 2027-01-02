@@ -590,16 +590,18 @@ static const page_t PAGES[] = {
     {"GLOBAL", FAM_GLO, SC_GLOBAL, GR_GLOBAL, {G_BPM, G_SWING, 0xFF, 0xFF}},   /* ((U3, R8) CLK TUNE: the MENU's) */
 #if HYP_LAYOUT
     /* (the fork) the eight POTS banks, after GLO's buses: the knobs send, they do not set, so nothing here is a
-     * track's or an engine's (SC_GLOBAL, as the buses beside them). They are GLO's last pages, so GLO and SELECT
-     * reach them as they reach GLOBAL, their button lights as GLO's and their n/m counts with the rest */
-    {"POTS 1", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 2", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 3", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 4", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 5", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 6", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 7", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"POTS 8", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+     * track's or an engine's (SC_GLOBAL, as the buses beside them). They are GLO's last pages, so SELECT reaches
+     * them as it reaches GLOBAL, their button lights as GLO's and their n/m counts with the rest. The split: F1-F4
+     * the FREE half (the standing rig), A1-A4 the AUTO half (the host's selection-following surface); the CC math
+     * below does not change with the names */
+    {"POTS F1", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS F2", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS F3", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS F4", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS A1", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS A2", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS A3", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"POTS A4", FAM_GLO, SC_GLOBAL, GR_POTS, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
     {"PRESETS", FAM_SAVE, SC_GLOBAL, GR_BROWSE, {0xFF, 0xFF, 0xFF, 0xFF}},   /* browser: PRESETS knob / KNOB 1 */
     {"USER", FAM_SAVE, SC_GLOBAL, GR_USER, {0xFF, 0xFF, 0xFF, 0xFF}},       /* user presets: SLOT LOAD ERASE SAVE */
@@ -628,20 +630,31 @@ static const page_t PAGES[] = {
 #define POTS_PAGE(pg) ((void)(pg), 0)                  /* the stock build has no POTS page, so every branch on one is
                                                         * a constant 0 and compiles away with the two helpers below */
 #endif
-/* which bank a POTS page is, 0..POTS_BANKS-1: its place among them. They are one run in PAGES, so the first one's
- * index is all this needs */
-static uint32_t pots_bank(const page_t *pg)
+/* (the fork) which half a bank is in: banks 0-3 FREE (F1-F4), 4-7 AUTO (A1-A4, the host's selection-following
+ * surface); a constant 0 in the stock build, as POTS_PAGE */
+#if HYP_LAYOUT
+#define POTS_AUTO(pg) (pots_bank(pg) >= POTS_BANKS / 2u)
+#else
+#define POTS_AUTO(pg) ((void)(pg), 0)
+#endif
+/* the first POTS page's index in PAGES (they are one run; NPAGES in the stock build: no GR_POTS page there) */
+static uint32_t pots_first(void)
 {
     uint32_t i;
     for (i = 0; i < NPAGES && PAGES[i].graph != GR_POTS; i++)
         ;
-    return ((uint32_t)(pg - PAGES) - i) % POTS_BANKS;
+    return i;
 }
-/* the card's label: P<bank>.<knob>, as docs/GESTURE_OUT.md names the pots (b holds 6) */
+/* which bank a POTS page is, 0..POTS_BANKS-1: its place among them */
+static uint32_t pots_bank(const page_t *pg)
+{
+    return ((uint32_t)(pg - PAGES) - pots_first()) % POTS_BANKS;
+}
+/* the card's label: F<bank>.<knob> / A<bank>.<knob>, the FREE/AUTO split counted 1..4 in each half (b holds 6) */
 static void pots_label(char *b, uint32_t bank, uint32_t knob)
 {
-    b[0] = 'P';
-    b[1] = (char)('1' + bank % POTS_BANKS);
+    b[0] = bank % POTS_BANKS < POTS_BANKS / 2u ? 'F' : 'A';
+    b[1] = (char)('1' + bank % (POTS_BANKS / 2u));
     b[2] = '.';
     b[3] = (char)('1' + knob % 4u);
     b[4] = 0;

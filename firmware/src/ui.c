@@ -1319,12 +1319,16 @@ static void open_family(uint32_t fam)
 
 /* GLO: MIXER, then (Skiff U3, N4) the buses DELAY REVERB CHORUS and GLOBAL, one family; taps step them round. From
  * another family ((U3, N3) as every family) the page it was left on: the mixer the first time. (ui.fam_last[FAM_GLO]
- * holds it, MIXER's FAM_TRK too) */
+ * holds it, MIXER's FAM_TRK too.) (the fork) The POTS banks left the tap round: inside them a tap cycles the eight
+ * banks only, outside them the round is stock's five pages, and the way in is the double tap (ui_input.c page_tap,
+ * pots_open below); SELECT still walks the whole family */
 static void open_global(void)
 {
     uint32_t i, last = ui.fam_last[FAM_GLO];
-    if (!ui.home && (cur_page()->fam == FAM_TRK || cur_page()->fam == FAM_GLO)) {
-        for (i = ui.page + 1u; i < NPAGES && PAGES[i].fam != FAM_GLO; i++) {}
+    if (!ui.home && POTS_PAGE(cur_page())) {
+        ui.page = (uint8_t)(pots_first() + (pots_bank(cur_page()) + 1u) % POTS_BANKS);
+    } else if (!ui.home && (cur_page()->fam == FAM_TRK || cur_page()->fam == FAM_GLO)) {
+        for (i = ui.page + 1u; i < NPAGES && (PAGES[i].fam != FAM_GLO || POTS_PAGE(&PAGES[i])); i++) {}
         ui.page = (uint8_t)(cur_page()->fam == FAM_TRK ? page_first(FAM_GLO) : i < NPAGES ? i : page_first(FAM_TRK));
     } else {
         ui.page = (uint8_t)(last && last < NPAGES && (PAGES[last].fam == FAM_GLO || PAGES[last].fam == FAM_TRK) ? last :
@@ -1334,6 +1338,20 @@ static void open_global(void)
     ui.home = 0;
     page_entered();
 }
+
+#if HYP_LAYOUT
+/* (the fork) the double-tap GLO jump (ui_input.c page_tap): the first POTS bank, or the first AUTO one */
+static void pots_open(uint32_t aut)
+{
+    uint32_t i = pots_first() + (aut ? POTS_BANKS / 2u : 0u);
+    if (i >= NPAGES)
+        return;
+    ui.page = (uint8_t)i;
+    ui.fam_last[FAM_GLO] = ui.page;
+    ui.home = 0;
+    page_entered();
+}
+#endif
 
 /* (Skiff phase 8, DESIGN.md rule 3) SELECT: the page before (dir < 0) or after this one in its family, in the order its
  * button steps them (GLO's MIXER, then GLOBAL and SYSTEM: one family), the ends where they are (no wrap); 1 = moved */
